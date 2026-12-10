@@ -5,7 +5,7 @@ p
     "Guide"
   "· · Status:"
 "2026-10-20Draft"
-h2
+h2 .flash
   "__proto__"
   span .h-ctl chrome
     a .h-anchor chrome aria-label="Link to __proto__"

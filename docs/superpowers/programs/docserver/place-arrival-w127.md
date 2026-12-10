@@ -43,5 +43,8 @@ What the programme ledger should learn from this landing, for the coordinator to
   - frame: +11 110 of the 59 281 left.
 
   The bootstrap is 32 735 of its 32 768 bytes (33 left).
-- **Goldens.** No render golden and no layout snapshot moved.
+- **Goldens and layout snapshots.**
+  - No render golden moved.
+  - Five layout snapshots moved by one line each, by the coordinator's ruling (option A, no deviation number): `nav/names` in the default layout and in classic, editorial, review and guided. That case opens at `initialHash` and its scope lists `flash`, so its opening h2 now carries the opening mark.
+  - The case is hostile, and its `.md` and options are unchanged.
 - **Measurement.** Every browser run is local Chromium only: WebKit cannot launch on the worker box, and the hosted CI runs both engines.
