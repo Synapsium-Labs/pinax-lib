@@ -2292,8 +2292,10 @@ describe('the opening\'s mark is spent by the first jump (wave 127, fix round 1)
     const { s, root, details } = await opening({ ended: true });
     s.y = 500;
     window.dispatchEvent(new Event('scroll'));
-    document.dispatchEvent(new Event('wheel', { bubbles: true }));
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+    // every kind of the reader's input the pin hears (PIN_RELEASE), on the document and on a block inside the root
+    const inside = root.querySelector('p') as HTMLElement;
+    for (const at of [document, inside]) for (const type of PIN_RELEASE) at.dispatchEvent(new Event(type, { bubbles: true }));
+    inside.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }));
     expect(await classChanges(details, () => goToHash(root, 'details'))).toBe(0);
   });
 

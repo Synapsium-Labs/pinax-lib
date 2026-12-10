@@ -13,6 +13,7 @@ What the programme ledger should learn from this landing, for the coordinator to
   - The rule is tied to the opening, not to the mark's timer: the instance remembers the place its opening marked, and the host's first jump (`goToHash`, which the frame's `goto` reaches) to that same place draws no mark. Everything else that jump does is unchanged.
   - What spends the memory: the host's first jump whatever its target (any arm: `from`, the top, an id that names nothing, an id), any jump inside the document (`goTo`: a link, `j` or `k`, the quick jump) and destroy.
   - The reader's own scroll or input does not spend it. Without a jump the host's history has not moved, so the host's jump to that place is the opening repeated. A scroll rule would also be spent by the opening itself: the landing's pin, relayout and keep scroll the page too, and no scroll event says who moved it. Every reader jump already goes through `goTo`.
+  - Known limit: the memory has no time limit, so a host that does not jump at `ready` and whose first jump, much later, goes to the opening's place (its own outline, say) gets that jump without a mark.
   - Every other jump marks its place, and a mark that is on starts again, as in 1.2.0 (F6: the first build's rule skipped a host jump to any place whose mark was on, so a host jump within 1.9 s of an in-frame jump to the same place did not restart the mark; that regression is gone).
 - **Part 2's place rule.**
   - The heading directly before the anchor, skipping a run of anchors, decided when the reader starts (before its controls sit between).
@@ -60,7 +61,7 @@ What the programme ledger should learn from this landing, for the coordinator to
   - The opening's mark goes on and off exactly as before this round (only what a later host jump does changed), so the snapshot margin measured for the five `nav/names` cases still holds.
   - The exception is the fix round of part 5. The first hosted run was red in the WebKit run of both Node legs (22 and 24), because WebKit sends the window's `blur` before the link's `focusout` and Chromium sends them the other way round. That case was then measured in WebKit locally, in the official Playwright container. The order proved stable in each engine, and the case now holds each engine to its own order. The rows are in `part-5.md`.
 
-## D-9552 (issued by the coordinator for this landing): existing test files the wave edited
+## ccrc D-9552 (issued by the coordinator for this landing): existing test files the wave edited
 
 The brief said existing suites run unchanged; the coordinator's first ruling relaxed that for the five `nav/names` snapshots only. The wave edited eight existing test files. Five of them only gained or widened:
 
