@@ -16,10 +16,18 @@
 //                      come; before that it is found at the reading line (the reference's: 30% of the viewport's
 //                      height, at least 150 px), the last section heading above it.
 //   Landing            once every block is built (this feature is built last): `initialHash`, when given, wins: the
-//                      element it names (a heading id or a defined ID) is revealed and pinned at the top; otherwise
+//                      element it names (a heading id or a defined ID) is revealed, then its place (for a comment anchor,
+//                      its heading, else the block, list item or quote nav.ts's rule gives, placeOf(nav).spot), and the
+//                      place is pinned at the top; otherwise
 //                      the stored position, when one is checked good, is restored and pinned there. The pin is
 //                      applied again by the first relayout, once the bar is in the root and the sizes are measured.
-//                      Neither flashes nor takes the focus, as the reference's first landing did not.
+//                      The landing at `initialHash` marks its place once, with the flash of a jump (placeOf(nav).opening: the
+//                      class `flash`, off after FLASH_MS), so a reader who opens a link sees where it points; this departs from
+//                      the reference, whose first landing did not flash. The place is remembered, so that the host's first
+//                      jump to it (goToHash, sent at the frame's ready) is the opening repeated and marks nothing, however
+//                      long after the mark that comes (nav.ts). It takes no focus, tells the host nothing (no
+//                      onHash), holds no bar, and leaves the pin and the reading position as they were. No `initialHash`,
+//                      one that names nothing, and the landing at the stored position mark nothing.
 //   The position       with a position key (options.posKey, which defaults to storageKey): read during startup (state,
 //                      `<namespace>:pos:<posKey>`), and written behind as the reader's place (placeOf's anchor) when
 //                      scrolling has stopped for SAVE_MS and when the page is hidden, unless it is the place already
@@ -125,13 +133,16 @@ export function build(ctx: FeatureContext): void {
 
   // ── landing: initialHash wins, else the stored position
   if (options.initialHash !== null) {
-    const target = nav.byId(options.initialHash);
-    if (target !== null) {
-      ctx.reveal(target);
+    const named = nav.byId(options.initialHash);
+    if (named !== null) {
+      const target = place.spot(named); // a comment anchor names its heading (nav.ts: the place of an element)
+      ctx.reveal(named); // the element named first (a section that holds an anchor is unfolded), then its place
+      if (target !== named) ctx.reveal(target); // does nothing once the instance is not live
       if (!ctx.live()) return;
       place.pin(() => {
         place.reach(target, false);
       });
+      place.opening(target); // one mark, remembered: the host's first goToHash to this place (sent at ready) is not marked again, early or late (nav.ts)
     }
   } else if (stored !== null) {
     place.pin(() => {

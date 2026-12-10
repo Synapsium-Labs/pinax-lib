@@ -89,6 +89,8 @@ export interface Env {
   onPrint(fn: (printing: boolean) => void): Cancel;
   /** When the page is hidden for good or for the back-forward cache (the last moment to save a position). */
   onPageHide(fn: () => void): Cancel;
+  /** When the window gets focus (a frame's window, after its host gave focus back to it). */
+  onFocus(fn: () => void): Cancel;
   /**
    * Wait for the reader's faces (Docreader Serif and Docreader Sans) to load, and for a host face (Docreader Host Sans or
    * Mono) the font set holds to load or fail, at most `maxMs`: true once they have, false when the wait ran out, a library
@@ -428,6 +430,7 @@ export function createEnv(root: HTMLElement, journal: Journal, live: () => boole
       };
     },
     onPageHide: (fn) => listen('pagehide', fn),
+    onFocus: (fn) => listen('focus', fn),
 
     fonts: (maxMs) =>
       new Promise<boolean>((resolve) => {

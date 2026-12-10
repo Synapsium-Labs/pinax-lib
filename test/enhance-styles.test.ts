@@ -387,6 +387,112 @@ describe('reader stylesheet: what the host page may not change', () => {
   });
 });
 
+describe('reader stylesheet: the flash under reduced motion (wave 127)', () => {
+  const css = readFileSync(CSS_PATH, 'utf8');
+  const rules = parseCss(css).filter((n): n is Rule => n.kind === 'rule');
+  const STATIC = '@media screen and (prefers-reduced-motion: reduce)';
+  const mine = rules.filter((r) => r.within.length === 1 && r.within[0] === STATIC);
+
+  it('holds the flash as a static tint: six rules, the flash\'s own colour, `!important`, and no colour, property or motion of their own', () => {
+    // the root attribute (repeated), and for the hosted rule the attribute `data-docreader-hosted` after it, are taken off the front
+    expect(mine.map((r) => r.selectors.map((s) => s.replace(/^(\[data-docreader-root\])+(\[data-docreader-hosted\])?:not\(i\) /, (_m, _r, hosted: string | undefined) => (hosted === undefined ? '' : 'HOSTED '))))).toEqual([
+      ['.flash:not(.chg):not(.chg-del):not(tr):not(pre):not(.codehilite)'],
+      [':is(.chg, .chg-del).flash:not(tr):not(pre):not(.codehilite)'],
+      ['tr.flash > td'],
+      [':is(pre, .codehilite).flash:not(.chg)'],
+      [':is(pre, .codehilite).chg.flash'],
+      ['HOSTED :is(pre, .codehilite).chg.flash'],
+    ]);
+    const body = (r: Rule | undefined): string[] => declarationsOf(r?.body ?? '');
+    // a block's: the ground and the 8px ring of the animation's first frame, nothing else; a row, a box or a block with the cell form's: the
+    // ground only, and on the cells of a row (the row's own box draws nothing, so the tint is one layer)
+    expect(body(mine[0])).toEqual(['background-color: var(--accent-soft) !important', 'box-shadow: 0 0 0 8px var(--accent-soft) !important']);
+    expect(body(mine[1])).toEqual(['background-color: var(--accent-soft) !important']);
+    expect(body(mine[2])).toEqual(['background-color: var(--accent-soft) !important']);
+    // a code block keeps its own ground (the code ink is held to it alone): the ring only, and a changed block's bar after it
+    expect(body(mine[3])).toEqual(['box-shadow: 0 0 0 8px var(--accent-soft) !important']);
+    expect(body(mine[4])).toEqual(['box-shadow: 0 0 0 8px var(--accent-soft), calc(var(--chg-x) * -1) 0 0 var(--chg-bg), calc(var(--chg-x) * -1 - 3px) 0 0 var(--chg) !important']);
+    // a hosted root's changed code block: the same ring, and the four stripes of the hosted bar (the very declaration of that rule, so a
+    // change to the hosted bar that this rule does not follow goes red here), not the two of the bar of a root that is not hosted
+    const hostedBar = rules.find((r) => r.within.length === 0 && r.selectors.join() === '[data-docreader-root][data-docreader-hosted]:not(i) .chg:not(tr)');
+    const stripes = /^box-shadow: (.*)$/.exec(declarationsOf(hostedBar?.body ?? '')[0] ?? '')?.[1] ?? '';
+    expect(stripes.split('), calc(').length, 'the hosted bar is four stripes').toBe(4);
+    expect(body(mine[5])).toEqual([`box-shadow: 0 0 0 8px var(--accent-soft), ${stripes} !important`]);
+    for (const r of mine.slice(3)) expect(r.body).not.toMatch(/background/);
+    expect(mine.map((r) => r.body).join('')).not.toMatch(/--[\w-]+\s*:|animation|transition|transform/);
+  });
+
+  it('is as heavy as it needs to be: the root attribute repeated three times, five for a cell (the review layout\'s opened row outweighs three), and the hosted rule one attribute more than the rule it follows', () => {
+    const roots = (s: string): number => (s.match(/\[data-docreader-root\]/g) ?? []).length;
+    expect(mine.map((r) => roots(r.selectors[0] ?? ''))).toEqual([3, 3, 5, 3, 3, 3]);
+    // the hosted rule and the one it stands in for are both `!important`: it wins by one attribute more, and is written after it
+    const attributes = (s: string): number => (s.match(/\[data-docreader-[a-z-]+\]/g) ?? []).length;
+    expect(attributes(mine[5]?.selectors[0] ?? '')).toBe(attributes(mine[4]?.selectors[0] ?? '') + 1);
+  });
+
+  it('the animation it holds is the one in the keyframes: the same colour at its first frame', () => {
+    const frames = /@keyframes docreader-flash \{ 0% \{ background-color: var\(--accent-soft\); box-shadow: 0 0 0 8px var\(--accent-soft\); \}/;
+    expect(css).toMatch(frames);
+    expect(css).toMatch(/@keyframes docreader-flash-cell \{ 0% \{ background-color: var\(--accent-soft\); \}/);
+  });
+});
+
+describe('reader stylesheet: the scroll margin of a comment anchor under a heading (wave 127, part 2)', () => {
+  const css = readFileSync(CSS_PATH, 'utf8');
+  const rules = parseCss(css).filter((n): n is Rule => n.kind === 'rule');
+  // the rules that put the heading's own box above an anchor of a run: one `:is()` list of shapes, then ` + .doc-anchor`
+  const mine = rules.filter((r) => r.selectors.length === 1 && /\+ \.doc-anchor$/.test(r.selectors[0] ?? '') && /scroll-margin-top/.test(r.body));
+  const ROOTS = '[data-docreader-root][data-docreader-root]:not(i)';
+  /** The six shapes of a run's first three anchors, for one heading (the anchor, directly or after one control, after the heading). */
+  const shapes = (h: string): string[] => [
+    h,
+    `${h} + [data-docreader-chrome]`,
+    `${h} + .doc-anchor`,
+    `${h} + [data-docreader-chrome] + .doc-anchor`,
+    `${h} + .doc-anchor + .doc-anchor`,
+    `${h} + [data-docreader-chrome] + .doc-anchor + .doc-anchor`,
+  ];
+  /** A rule as one line: its media, the conditions on the root before the `:is()`, the headings it names, and its one declaration. */
+  const describeRule = (r: Rule): string => {
+    const sel = r.selectors[0] ?? '';
+    const m = /^(.*?) :is\((.*)\) \+ \.doc-anchor$/.exec(sel);
+    if (m === null) throw new Error(`not the shape of an anchor rule: ${sel}`);
+    const [, head = '', list = ''] = m;
+    // the list's items are split at its top-level commas, so a heading's own `:has(> .sec-no)` stays whole
+    const items = splitTopLevel(list);
+    const heads = items.filter((i) => !i.includes(' + '));
+    // every heading of the list has all six shapes, in that order, and nothing else is in it
+    expect(items, `the shapes of ${heads.join(' ')}`).toEqual(heads.flatMap(shapes));
+    expect(head.startsWith(ROOTS), `the root of ${sel.slice(0, 80)}`).toBe(true);
+    return `${r.within.join(' > ') || 'always'} | ${head.slice(ROOTS.length) || '(root)'} | ${heads.join(' ')} | ${declarationsOf(r.body).join('; ')}`;
+  };
+
+  it('has the rules for every heading and no other: its media, its root conditions, its headings and its margin', () => {
+    expect(mine.map(describeRule)).toEqual([
+      'always | (root) | h1 | scroll-margin-top: calc(var(--bar-h) + 14px + 1.6 * clamp(calc(2.05 * var(--rem)), calc(1.3 * var(--rem)) + 2.6vw, calc(3.05 * var(--rem))))',
+      'always | (root) | h2 | scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 4.2444 * var(--rem))',
+      'always | (root) | h3 | scroll-margin-top: calc(var(--bar-h) + 14px + 2.268 * var(--rem))',
+      'always | (root) | h4 | scroll-margin-top: calc(var(--bar-h) + 14px + 1.512 * var(--rem))',
+      'always | (root) | h5 h6 | scroll-margin-top: calc(var(--bar-h) + 14px + 1.92 * var(--rem))',
+      '@media (max-width: 700px) | (root) | h2 | scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 3.7204 * var(--rem))',
+      '@media (max-width: 700px) | (root) | h3 | scroll-margin-top: calc(var(--bar-h) + 14px + 2.088 * var(--rem))',
+      'always | [data-font="sans"] | h2 | scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 3.93 * var(--rem))',
+      'always | [data-font="sans"] | h3 | scroll-margin-top: calc(var(--bar-h) + 14px + 2.106 * var(--rem))',
+      '@media (max-width: 899px) | (root) | h2:has(> .sec-no) | scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 5.4144 * var(--rem))',
+      '@media (max-width: 700px) | (root) | h2:has(> .sec-no) | scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 4.8904 * var(--rem))',
+      '@media (max-width: 899px) | [data-font="sans"] | h2:has(> .sec-no) | scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 5.1 * var(--rem))',
+      '@media (max-width: 1019px) | [data-width="wide"] | h2:has(> .sec-no) | scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 5.4144 * var(--rem))',
+      '@media (max-width: 700px) | [data-width="wide"] | h2:has(> .sec-no) | scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 4.8904 * var(--rem))',
+      '@media (max-width: 1019px) | [data-width="wide"][data-font="sans"] | h2:has(> .sec-no) | scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 5.1 * var(--rem))',
+    ]);
+  });
+
+  it('has the plain margin of any other id', () => {
+    const plain = rules.filter((r) => r.within.length === 0 && r.selectors[0] === `${ROOTS} [id]`);
+    expect(plain.map((r) => `${r.selectors[0] ?? ''} { ${declarationsOf(r.body).join('; ')} }`)).toEqual([`${ROOTS} [id] { scroll-margin-top: calc(var(--bar-h) + 14px) }`]);
+  });
+});
+
 describe('reader stylesheet: fonts', () => {
   const css = readFileSync(CSS_PATH, 'utf8');
   const faces = parseCss(css).filter((n): n is AtRule => n.kind === 'at' && n.name === '@font-face');

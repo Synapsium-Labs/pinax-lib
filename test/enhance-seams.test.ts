@@ -290,7 +290,7 @@ describe('env: the root\'s window behind one module (RF5)', () => {
     }
   });
 
-  it('onScroll, onResize, onPrint and onPageHide listen on the window inside operations, and destroy removes them', async () => {
+  it('onScroll, onResize, onPrint, onPageHide and onFocus listen on the window inside operations, and destroy removes them', async () => {
     const root = mount('# Not a document\n\nNo sections, so no folds listen for printing.\n');
     await enhance(root);
     const view = viewOf(root);
@@ -300,8 +300,9 @@ describe('env: the root\'s window behind one module (RF5)', () => {
     env.onResize(() => seen.push('resize'));
     env.onPrint((printing) => seen.push(`print ${String(printing)}`));
     env.onPageHide(() => seen.push('pagehide'));
-    for (const t of ['scroll', 'resize', 'beforeprint', 'afterprint', 'pagehide']) view.dispatchEvent(new Event(t));
-    expect(seen).toEqual(['scroll', 'resize', 'print true', 'print false', 'pagehide']);
+    env.onFocus(() => seen.push('focus'));
+    for (const t of ['scroll', 'resize', 'beforeprint', 'afterprint', 'pagehide', 'focus']) view.dispatchEvent(new Event(t));
+    expect(seen).toEqual(['scroll', 'resize', 'print true', 'print false', 'pagehide', 'focus']);
     const removed: string[] = [];
     const remove = view.removeEventListener.bind(view);
     vi.spyOn(view, 'removeEventListener').mockImplementation(((type: string, fn: EventListener, o?: unknown) => {
@@ -309,11 +310,11 @@ describe('env: the root\'s window behind one module (RF5)', () => {
       remove(type, fn, o as boolean);
     }) as never);
     await destroyEnhancement(root);
-    // Each of the case's five, among the features' own (relayout's resize, Task 7b; the scroll spy's, Task 12; ...):
+    // Each of the case's six, among the features' own (relayout's resize, Task 7b; the scroll spy's, Task 12; ...):
     // that the case's own handlers are gone is what the dispatch below shows.
-    expect(removed).toEqual(expect.arrayContaining(['afterprint', 'beforeprint', 'pagehide', 'resize', 'scroll']));
-    for (const t of ['scroll', 'resize', 'beforeprint', 'afterprint', 'pagehide']) view.dispatchEvent(new Event(t));
-    expect(seen).toHaveLength(5);
+    expect(removed).toEqual(expect.arrayContaining(['afterprint', 'beforeprint', 'focus', 'pagehide', 'resize', 'scroll']));
+    for (const t of ['scroll', 'resize', 'beforeprint', 'afterprint', 'pagehide', 'focus']) view.dispatchEvent(new Event(t));
+    expect(seen).toHaveLength(6);
   });
 
   it('a window listener cancelled by its own handle stops at once', async () => {
@@ -671,7 +672,7 @@ describe('env: the root\'s window behind one module (RF5)', () => {
     const env = ctxOf(root).env;
     const ran: string[] = [];
     const cancels = [env.timeout(() => ran.push('t'), 0), env.frame(() => ran.push('f')), env.idle(() => ran.push('i'), 1)];
-    const stops = [env.onScroll(() => ran.push('s')), env.onResize(() => ran.push('r')), env.onPrint(() => ran.push('p')), env.onPageHide(() => ran.push('h'))];
+    const stops = [env.onScroll(() => ran.push('s')), env.onResize(() => ran.push('r')), env.onPrint(() => ran.push('p')), env.onPageHide(() => ran.push('h')), env.onFocus(() => ran.push('f'))];
     for (const c of [...cancels, ...stops]) c();
     expect([env.matches('(min-width: 1px)'), env.reducedMotion(), env.viewport(), env.observeResize(() => undefined), env.observeIntersection(() => undefined), env.computed(root, 'display')]).toEqual([
       false,

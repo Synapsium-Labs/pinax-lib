@@ -51,11 +51,14 @@
 // can carry one; an id the document held at the instance's first call, or one the instance issued, is skipped by a
 // `.<k>` suffix. An instance's ids are released at its teardown, and it issues none once it is not live.
 //
-// goToHash(root, id, from?): the host's history moved to an entry of this document (LD7). For an active instance on
+// goToHash(root, id, from?, how?): the host's history moved to an entry of this document (LD7). For an active instance on
 // `root`, one operation runs nav.goToHash: back to the place `from` names when it is a token of the shape this library
 // writes (onHash's `from`; checked like a stored position, whoever made it), else to the element `id` names, else, for
 // a null or empty id, to the top. An id that names nothing, and a call for a root not enhanced or still starting, do
-// nothing; a `from` that is not a string is no token.
+// nothing; a `from` that is not a string is no token. `how.holdBar` (wave 127): false skips the hold of the phone bar
+// that a jump makes for a moment, in both arms (the `from` restore and the `id` jump); the default is today's, hold it.
+// Like a `from` that is not a string, a `how` that is not an object, or a `holdBar` that is not the boolean false, is
+// ignored: the jump holds the bar as ever (the command `goto` of runEnhancementCommand is stricter: see commands.ts).
 //
 // destroyEnhancement(root): marks the instance destroying and bumps its generation first, so no further write
 // happens (the journal refuses writes, and features check live() after every call-out), then tears down now, or
@@ -444,9 +447,9 @@ function build(inst: Instance, opts: NormalizedOptions): void {
   createPages(ctx);
   // The host's history moved to an entry of this document (commands.ts: `goto`): the export goToHash, as a command.
   ctx.commands.register('goto', (args) => {
-    const { id, from } = (typeof args === 'object' && args !== null ? args : {}) as { id?: unknown; from?: unknown };
-    if (typeof id !== 'string' || (from !== undefined && typeof from !== 'string')) return false;
-    nav.goToHash(id, from ?? null);
+    const { id, from, holdBar } = (typeof args === 'object' && args !== null ? args : {}) as { id?: unknown; from?: unknown; holdBar?: unknown };
+    if (typeof id !== 'string' || (from !== undefined && typeof from !== 'string') || (holdBar !== undefined && typeof holdBar !== 'boolean')) return false;
+    nav.goToHash(id, from ?? null, holdBar === undefined ? undefined : { holdBar });
     return true;
   });
   // The prefs and the host's appearance, in this one synchronous run: the first paint is already the host's.
@@ -674,14 +677,20 @@ export function destroyEnhancement(root: HTMLElement): Promise<void> {
  * The host's history moved to an entry of the document on `root` (LD7): back to the place `from` names (a token of the
  * shape the host was given as onHash's `from`), else to `id` (a heading id or a defined ID, without '#'), else, for
  * null, to the top. Calls no onHash. Does nothing for a root that is not enhanced, or still starting; see the header of this file.
+ *
+ * `how.holdBar` (wave 127): the jump holds the phone bar shown for a moment, as every jump does; `{ holdBar: false }` skips that
+ * hold, in both arms (the `from` restore and the `id` jump), and nothing else of the jump differs. Absent, `true`, and a `how` that is
+ * not an object or a `holdBar` that is not the boolean false are today's behaviour: the bar is held.
  */
-export function goToHash(root: HTMLElement, id: string | null, from?: string | null): void {
+export function goToHash(root: HTMLElement, id: string | null, from?: string | null, how?: { readonly holdBar?: boolean }): void {
   const inst = findByRoot(root);
   const ctx = inst?.ctx ?? null;
   if (inst === undefined || inst.phase !== 'active' || ctx === null) return;
   const token = typeof from === 'string' ? from : null; // anything else is no token
+  // Only an object whose own-or-inherited holdBar is exactly false skips the hold; a `how` that is anything else is no `how`.
+  const hold = typeof how === 'object' && how !== null && how.holdBar === false ? { holdBar: false } : undefined;
   operate(inst, () => {
-    ctx.nav.goToHash(id, token);
+    ctx.nav.goToHash(id, token, hold);
   });
 }
 
@@ -691,7 +700,10 @@ export function goToHash(root: HTMLElement, id: string | null, from?: string | n
  * starting), an unknown name, a tool turned off or absent from this document, or a command that changes nothing (another
  * overlay is open; the contents rail is shown, so there is no drawer). Calls no host callback of its own: the Outline writes
  * its state through the host's storage, as its button did. `close-overlay` and `goto` are the host's history moving
- * (commands.ts): `goto` takes `args`, `{ id, from? }`, and answers false for arguments of another shape.
+ * (commands.ts): `goto` takes `args`, `{ id, from?, holdBar? }`, and answers false for arguments of another shape.
+ * `holdBar` (wave 127) is a boolean, default true: the jump holds the phone bar shown for a moment; `false` skips that hold (the
+ * `from` restore and the `id` jump alike). A `holdBar` that is neither a boolean nor undefined, like a `from` that is not a string,
+ * makes the arguments of another shape: the command answers false and moves nothing.
  */
 export function runEnhancementCommand(root: HTMLElement, name: string, args?: CommandArgs): boolean {
   if (!isElement(root) || typeof name !== 'string') return false;

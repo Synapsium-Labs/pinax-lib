@@ -12,8 +12,13 @@
 //
 // Two commands are the host's history moving, not a tool (docserver parity T3): `close-overlay` closes the full-screen
 // figure when it is open (false when it is not), and the close it causes is not reported to the host, which asked for it;
-// `goto` takes `{ id, from? }` and goes where the host's history moved (nav.goToHash: back to the place `from` names,
-// else to `id`), calling no onHash. Their arguments come through `run(name, args)`; the other commands take none.
+// `goto` takes `{ id, from?, holdBar? }` and goes where the host's history moved (nav.goToHash: back to the place `from`
+// names, else to `id`), calling no onHash. `holdBar` (wave 127) is a boolean, default true: the jump holds the phone bar
+// shown for a moment, as a jump always did; `false` skips that hold, for the `from` restore and the `id` jump alike, and
+// nothing else of the jump changes. A `holdBar` that is neither a boolean nor undefined, as a `from` that is not a string,
+// makes the arguments of another shape: the command answers false and moves nothing. The frame's wire carries it as the
+// string `hold: 'false'` (src/frame/protocol.ts); an older host never sends it, so its jumps hold the bar as before.
+// Their arguments come through `run(name, args)`; the other commands take none.
 //
 // `print-figures` (docserver parity T6) asks for the document's Mermaid figures as PNGs, for a host that prints them: it
 // exists only with the host's `onPrintFigure` (diagrams.ts registers it; without the callback it answers false and does
@@ -30,10 +35,14 @@ export const COMMAND_NAMES = ['jump', 'settings', 'contents', 'outline', 'close-
 
 export type CommandName = (typeof COMMAND_NAMES)[number];
 
-/** What `goto` takes, and so what `runEnhancementCommand`'s `args` is: an id, and the opaque place token the host was given as onHash's `from`, when it kept one. */
+/**
+ * What `goto` takes, and so what `runEnhancementCommand`'s `args` is: an id, the opaque place token the host was given as
+ * onHash's `from`, when it kept one, and `holdBar` (default true; false: the jump does not hold the phone bar shown).
+ */
 export interface CommandArgs {
   readonly id: string;
-  readonly from?: string;
+  readonly from?: string | undefined;
+  readonly holdBar?: boolean | undefined;
 }
 
 /** What a registered command receives: the arguments `run` was given, unchecked (a command checks its own). */

@@ -8,25 +8,69 @@
 //                      an id, as an id lookup would answer. A document id wins over a defined ID of the same text. The
 //                      ids are Map keys, so `__proto__` or `toString` is never a lookup of the language's (RF1).
 //   nav.idOf(el)       the id a link to `el` names: its own document id, else the ID it defines, else null.
+//   The place of an element   the element a jump to `el` lands on, marks and focuses. Decided once, by the same walk
+//                      that reads the ids (before any chrome exists, so a control the library puts between a heading and
+//                      its anchor later never changes it), for each comment anchor (`span.doc-anchor`, render()'s
+//                      `<!-- id:X -->`, empty) the walk finds:
+//                      - the heading `h1`..`h6` directly before it: the previous element sibling, skipping other comment
+//                        anchors (a run of anchors under one heading all belong to it);
+//                      - else (a lone anchor) its parent when that is an `li` or a `blockquote`;
+//                      - else the block that follows it: the next element sibling, skipping comment anchors;
+//                      - else, with nothing after it, the anchor itself.
+//                      Any other element is its own place. No id is invented, written or removed: byId and idOf answer as
+//                      they always did, and what the host hears (`onHash`) is the id as written, the anchor's. A place that
+//                      has left the root since is not used (the element itself is). Everything below that moves, marks or
+//                      focuses (`goTo`, `goToHash`, and the landing at `initialHash`, position.ts, through
+//                      placeOf(nav).spot) acts on the place; what it reveals is the named element first (a section that
+//                      holds an anchor is unfolded, as a jump to the anchor always did) and then the place, when that is
+//                      another element (a heading is shown whatever else is folded), checking that the instance is
+//                      still live after each.
 //   nav.goTo(el, how)  go to `el` (push, focus and flash default true): note the place being left (the `from` token,
-//                      below), reveal `el` (reveal.ts), hold the bar (position.holdBar), bring it to the top of the
-//                      reading area (smoothly unless the reader asked for reduced motion or it is more than two
-//                      screens away; a jump made at once is pinned, below), flash it, focus it (with a journaled
-//                      tabindex="-1" when it takes no focus of its own), then tell the host
-//                      (`onHash(idOf(el), { push, from })`, LD7) when it has an id.
-//   nav.goToHash(id, from)  the host's history moved to an entry of this document (the export goToHash, routed by the
+//                      below), reveal `el`, then its place (reveal.ts), hold the bar (position.holdBar), bring it to the top
+//                      of the reading area (smoothly unless the reader asked for reduced motion or it is more than two
+//                      screens away, measured on the place; a jump made at once is pinned, below), flash it, focus it (with
+//                      a journaled tabindex="-1" when it takes no focus of its own), then tell the host
+//                      (`onHash(idOf(el), { push, from })`, LD7: the id of `el` itself, not of its place) when it has an id.
+//   nav.goToHash(id, from, how?)  the host's history moved to an entry of this document (the export goToHash, routed by the
 //                      lifecycle): with a `from` token of the shape this library writes (checked like a stored position,
 //                      below, whoever made it), back to that place; otherwise to `id` when it names something here
-//                      (revealed, brought to the top at once and flashed, but not focused, as the reference's popstate
+//                      (`id`'s element revealed, then its place, brought to the top at once and flashed, but not focused, as the reference's popstate
 //                      did; an id that names nothing does nothing), or to the top for no id. It calls no onHash: the
-//                      host's history has moved already.
+//                      host's history has moved already. One mark, never two in sequence: the landing at `initialHash`
+//                      marks its place and remembers it (`opened`), and the host's first jump, whatever it does, spends that
+//                      memory; if that jump is to the place the opening marked, it is the opening repeated (a host that asks
+//                      for a jump at the frame's ready, which can come long after the mark ended) and is not marked again,
+//                      with no condition on time, while the jump itself (reveal, pin, reach) runs as ever. Every other
+//                      jump that flashes starts the flash again, a flash that is on included, as it always did. goTo (an in-frame
+//                      link, `j` and `k`, the reader's own jumps) also spends the memory: a reader who went elsewhere and
+//                      a host that then jumps back is a new arrival. The reader's scroll or input does not spend it: the
+//                      library's own landing pin, relayout and keep scroll the page too, so such a rule could be spent by
+//                      the opening itself; without an in-frame jump the host's history has not moved, so a host jump to the
+//                      opening's place is the opening repeated; and every reader jump goes through goTo. It holds the bar
+//                      (position.holdBar) in both arms, the `from` restore and the `id` jump, unless `how.holdBar` is false
+//                      (wave 127): then it does not, and nothing else of the jump differs (reveal, pin, reach, flash and the
+//                      silence towards onHash are as above). The default, and any `how` but one whose `holdBar` is false, holds.
 //   one click listener on the root, delegated, for the document's links and the chrome's:
 //                      - a link whose href starts with `#`, clicked with the main button and no modifier, goes to its
 //                        target through goTo with push true, when byId finds one;
 //                      - any other link (another document, an outside address, a hash link clicked with a modifier, and
 //                        a hash link this root cannot resolve), when the host gave onLink (`host.present`): the default
 //                        is prevented and the host gets the href as written, and newTab true for a click with Ctrl,
-//                        Cmd or Shift; without onLink the browser follows it, as the reference left it.
+//                        Cmd or Shift; without onLink the browser follows it, as the reference left it. A link handed to
+//                        onLink by a keyboard activation (the click's detail 0) while it held focus is remembered, once
+//                        (wave 127, part 5; ccrc D-9278: a host that raises a sheet from onLink makes the engine take the
+//                        frame's focus off the link, and its give-back to the frame leaves the body active): at the window's next
+//                        focus (env.onFocus) the link is focused again, `preventScroll: true`, when it is still in the root
+//                        and the document's active element is then the body or none. A focusin on any other element, or a
+//                        pointerdown anywhere in the document, forgets it (two capture listeners on the document, there only while
+//                        a link is remembered, as the pin's are); the first window focus spends it, whatever it finds, and
+//                        destroy forgets it. A pointer activation, a hash link goTo takes, a link with no onLink and a click
+//                        whose default was already prevented remember nothing: a link whose click a feature handles itself (the
+//                        editorial byline's item links, which call onLink from their own listener and prevent the default
+//                        first) is not remembered either. Any window focus spends the memory, so a host that never gives focus
+//                        back but later focuses the frame (a command, or the reader tabbing in) briefly puts focus on the link
+//                        before its own focus move (measured in Chromium: the window's focus comes before the focusin of an
+//                        element focused in the frame, so the link shows for an instant and the other element then holds focus).
 //                      A click whose default is already prevented (a feature's own handler on the link, which runs
 //                      first) is left alone, so a feature closes its own overlay or routes its own links there.
 //
@@ -77,6 +121,9 @@
 //                      live(); env.scrollTo does too).
 //   barBottom()        the bottom of the bar in the viewport (0 without the bar, or with it hidden: `bar-hidden`).
 //   reach(el, smooth)  bring `el` to the top of the reading area, as goTo does (no pin, no flash, no focus).
+//   spot(el)           the place of `el` (above): what the landing at `initialHash` pin-reaches (it reveals `el`, then the place).
+//   opening(el)        the landing at `initialHash` marks `el`, its place, with the flash of a jump (once; goTo and goToHash use the
+//                      same one, below) and remembers it for goToHash's first jump (above).
 // A `from` token is an anchor as JSON text: `{ "line", "offset", "y" }`. It is opaque to the host, and checked like a
 // stored position (checkAnchor) when it comes back: an object with `line` null, a data-line (`12` or `12-14`) or an
 // id of letters, digits, `_` and `-` (never a selector character) of at most TOKEN.line code units; `offset` and `y`
@@ -172,7 +219,7 @@ export interface Nav {
   idOf(el: Element): string | null;
   goTo(el: Element, how?: GoToHow): void;
   /** The host's history moved here: back to `from`'s place, else to `id`, else (null) to the top. */
-  goToHash(id: string | null, from: string | null): void;
+  goToHash(id: string | null, from: string | null, how?: { readonly holdBar?: boolean }): void;
 }
 
 export interface Position {
@@ -191,6 +238,14 @@ export interface Place {
   pin(apply: () => void): void;
   barBottom(): number;
   reach(el: Element, smooth: boolean): void;
+  /** The place of `el` (see the header): its heading for a comment anchor under one, else as the header says; `el` itself for any other. */
+  spot(el: Element): Element;
+  /**
+   * The landing at `initialHash` marks `el`, its place, with the flash of a jump (the class `flash`, off after FLASH_MS) and
+   * remembers it: the host's first goToHash to this place is the opening repeated and marks nothing (see the header).
+   * Takes no focus, tells no host.
+   */
+  opening(el: Element): void;
 }
 
 /** Each instance's place, by its navigation. */
@@ -251,6 +306,27 @@ function px(value: string): number | null {
   return m === null ? null : Number(m[1]);
 }
 
+/** True for a comment anchor: render()'s `<!-- id:X -->`, an empty `span.doc-anchor`. */
+function isAnchor(el: Element): boolean {
+  return el.localName === 'span' && el.classList.contains('doc-anchor');
+}
+
+/** The previous or next element sibling of `el` that is not a comment anchor. */
+function beyondAnchors(el: Element, step: 'previousElementSibling' | 'nextElementSibling'): Element | null {
+  let n = el[step];
+  while (n !== null && isAnchor(n)) n = n[step];
+  return n;
+}
+
+/** The place of the comment anchor `a` (see the header): its heading, else its list item or quote, else the block after it, else itself. */
+function anchorSpot(a: Element): Element {
+  const before = beyondAnchors(a, 'previousElementSibling');
+  if (before !== null && /^h[1-6]$/.test(before.localName)) return before;
+  const parent = a.parentElement;
+  if (parent !== null && (parent.localName === 'li' || parent.localName === 'blockquote')) return parent;
+  return beyondAnchors(a, 'nextElementSibling') ?? a;
+}
+
 /** Navigation and the position seam of one instance: reads the document's ids and lines now, and listens for clicks on the root. */
 export function createNavigation(args: NavArgs): Navigation {
   const { root, journal, host, env, index, reveal, live, operate, bar } = args;
@@ -258,11 +334,20 @@ export function createNavigation(args: NavArgs): Navigation {
   /** The document's ids and its blocks' lines, read once, before any chrome exists: the first element with each. */
   const ids = new Map<string, Element>();
   const lines = new Map<string, Element>();
+  /** The place of each comment anchor the walk finds, decided here (see the header), before any chrome exists. */
+  const spots = new Map<Element, Element>();
   for (const el of Array.from(root.querySelectorAll('[id], [data-line]'))) {
     if (!ids.has(el.id)) ids.set(el.id, el);
     const line = el.getAttribute('data-line');
     if (line !== null) lines.set(line, el); // a block inside one of the same lines (a quote's paragraph) wins
+    if (isAnchor(el)) spots.set(el, anchorSpot(el));
   }
+
+  /** The place of `el`: see the header. A place that left the root since is not one. */
+  const spot = (el: Element): Element => {
+    const at = spots.get(el);
+    return at !== undefined && root.contains(at) ? at : el;
+  };
 
   const byId = (id: string): Element | null => {
     if (id === '') return null;
@@ -469,7 +554,14 @@ export function createNavigation(args: NavArgs): Navigation {
   };
 
   // ── the flash
-  const flashes = new WeakMap<Element, Cancel>();
+  /** The flashes of this instance that are on: the element's timer, which takes the class off at FLASH_MS (and leaves this map). */
+  const flashes = new Map<Element, Cancel>();
+  /** The place the landing at `initialHash` marked, until a jump of the host's or an in-frame one spends it (see the header). */
+  let opened: Element | null = null;
+  journal.defer(() => {
+    opened = null; // releases the element; after a destroy goToHash does nothing anyway
+  });
+  /** Flash `el`: the class `flash`, taken off after FLASH_MS. A flash that is on starts again. */
   const flash = (el: Element): void => {
     flashes.get(el)?.();
     journal.toggleClass(el, 'flash', false);
@@ -478,6 +570,7 @@ export function createNavigation(args: NavArgs): Navigation {
     flashes.set(
       el,
       env.timeout(() => {
+        flashes.delete(el);
         journal.toggleClass(el, 'flash', false);
       }, FLASH_MS),
     );
@@ -498,28 +591,34 @@ export function createNavigation(args: NavArgs): Navigation {
 
   const goTo = (el: Element, how: GoToHow = {}): void => {
     if (!root.contains(el)) return;
+    opened = null; // an in-frame jump: the opening's memory is spent
     const push = how.push ?? true;
     const focus = how.focus ?? true;
-    const id = idOf(el);
+    const id = idOf(el); // of `el` itself: what the host hears is the id as written, not the place's
+    const at = spot(el);
     // The place being left, measured before anything moves; only for a host that hears it.
     const from = id !== null && host.present.has('onHash') ? tokenOf(anchor()) : null;
     reveal(el); // does nothing once the instance is not live
+    if (at !== el) reveal(at); // so neither does this, after a revealer that destroyed it
     if (!live()) return; // destroyed before, or by a revealer (which may call the host)
     holdBar();
-    const far = Math.abs(el.getBoundingClientRect().top) > env.viewport().h * 2;
-    jump(el, !(env.reducedMotion() || far));
-    if (how.flash ?? true) flash(el);
+    const far = Math.abs(at.getBoundingClientRect().top) > env.viewport().h * 2;
+    jump(at, !(env.reducedMotion() || far));
+    if (how.flash ?? true) flash(at);
     if (focus) {
-      if (!focusable(el)) journal.setAttribute(el, 'tabindex', '-1');
-      (el as HTMLElement).focus({ preventScroll: true });
+      if (!focusable(at)) journal.setAttribute(at, 'tabindex', '-1');
+      (at as HTMLElement).focus({ preventScroll: true });
     }
     if (id !== null) host.onHash(id, { push, from });
   };
 
-  const goToHash = (id: string | null, from: string | null): void => {
+  const goToHash = (id: string | null, from: string | null, how?: { readonly holdBar?: boolean }): void => {
+    const first = opened; // the host's first jump, whatever it does, spends the opening's memory
+    opened = null;
+    const hold = how?.holdBar !== false; // the host's jump holds the phone bar unless it says it does not
     const back = parseToken(from);
     if (back !== null) {
-      holdBar();
+      if (hold) holdBar();
       pin(() => {
         restore(back);
       });
@@ -531,13 +630,55 @@ export function createNavigation(args: NavArgs): Navigation {
       env.scrollTo(0);
       return;
     }
-    const target = byId(id);
-    if (target === null) return;
-    reveal(target);
+    const named = byId(id);
+    if (named === null) return;
+    const target = spot(named);
+    reveal(named);
+    if (target !== named) reveal(target); // does nothing once the instance is not live
     if (!live()) return;
-    holdBar();
+    if (hold) holdBar();
     jump(target, false);
-    flash(target);
+    if (target !== first) flash(target); // the opening's place, jumped to first: the opening repeated, marked once already
+  };
+
+  // ── focus back on a link the host took
+  /** The link a keyboard activation handed to the host, until focus comes back to the window or something takes focus. */
+  let held: Element | null = null;
+  /** What ends the memory: its two document listeners and the window's focus subscription. */
+  const heldEnds: Cancel[] = [];
+  const forget = (): void => {
+    held = null;
+    for (const end of heldEnds.splice(0)) end();
+  };
+  journal.defer(forget);
+  /** Anything that takes focus or the pointer in the document forgets the link (a focusin on the link itself does not). */
+  const onTook = (event: Event): void => {
+    if (event.type === 'focusin' && event.target === held) return;
+    operate(forget);
+  };
+  /**
+   * Remember `a`, which held focus when a keyboard activation went to the host's onLink. The two listeners are on the document
+   * (capture, before any handler of the page) only while a link is remembered, as the pin's are: an instance with none adds
+   * nothing there. The window's next focus spends it, once: the link is focused again, without scrolling, when it is still in the
+   * root and the document's active element is the body (or none; read by its name: the walls leave the page's body to the host), as a host's give-back to the frame leaves it after the sheet
+   * the host raised took the focus off the link.
+   */
+  const remember = (a: Element): void => {
+    forget();
+    if (!live()) return;
+    held = a;
+    for (const type of ['focusin', 'pointerdown']) doc.addEventListener(type, onTook, { capture: true, passive: true });
+    heldEnds.push(() => {
+      for (const type of ['focusin', 'pointerdown']) doc.removeEventListener(type, onTook, { capture: true });
+    });
+    heldEnds.push(
+      env.onFocus(() => {
+        const link = held;
+        forget(); // spent by the first window focus, whatever it finds
+        const at = doc.activeElement;
+        if (link !== null && root.contains(link) && (at === null || at.localName === 'body')) (link as HTMLElement).focus({ preventScroll: true });
+      }),
+    );
   };
 
   journal.listen(root, 'click', (event) => {
@@ -556,6 +697,7 @@ export function createNavigation(args: NavArgs): Navigation {
     }
     if (!host.present.has('onLink')) return;
     e.preventDefault();
+    if (e.detail === 0 && doc.activeElement === a) remember(a); // a keyboard activation of the link that held focus
     host.onLink(href, { newTab: e.ctrlKey || e.metaKey || e.shiftKey });
   });
 
@@ -565,6 +707,10 @@ export function createNavigation(args: NavArgs): Navigation {
     barHeld: (): boolean => env.now() < heldUntil,
   });
   const nav: Nav = Object.freeze({ byId, idOf, goTo, goToHash });
-  (places ??= new WeakMap()).set(nav, Object.freeze({ anchor, restore, pin, barBottom, reach }));
+  const opening = (el: Element): void => {
+    flash(el);
+    opened = el;
+  };
+  (places ??= new WeakMap()).set(nav, Object.freeze({ anchor, restore, pin, barBottom, reach, spot, opening }));
   return Object.freeze({ nav, position });
 }

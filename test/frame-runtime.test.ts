@@ -549,10 +549,38 @@ describe("B7.4 the frame's port: a command reaches the reader, and a command tha
       ['command', [ROOT_EL, 'close-overlay']],
       ['command', [ROOT_EL, 'print-figures']],
     ]);
-    // `from` is absent, not undefined, when the message had none; the two older arities are two arguments.
-    expect(Object.hasOwn(r.calls[0]?.[1][2] as object, 'from')).toBe(false);
+    // `from` is undefined (the reader reads it as absent) when the message had none; the two older arities are two arguments.
+    // The argument object has exactly three keys, id, from and holdBar, every time (dispatch writes them all and leaves absent ones undefined),
+    // so a stray key, or a key that goes missing, is red here; toEqual above does not tell an absent key from an undefined one.
+    const arg = (i: number): Record<string, unknown> => r.calls[i]?.[1][2] as Record<string, unknown>;
+    for (const i of [0, 1]) expect(Object.keys(arg(i)).sort(), `goto ${String(i)}: the keys of its argument`).toEqual(['from', 'holdBar', 'id']);
+    expect(arg(0)['from']).toBeUndefined();
+    expect(arg(0)['holdBar']).toBeUndefined();
+    expect(arg(1)['from']).toBe('{"line":null,"offset":0,"y":0}');
+    expect(arg(1)['holdBar']).toBeUndefined();
     expect(r.calls[2]?.[1]).toHaveLength(2);
     expect(r.calls[3]?.[1]).toHaveLength(2);
+  });
+
+  it('goto with hold false hands the reader holdBar: false beside the id (and the from, when there is one); a goto without hold hands no holdBar (wave 127, part 4)', () => {
+    const r = reader();
+    const t = targets(r);
+    dispatchParentMessage({ t: 'command', name: 'goto', id: 'heading-two', hold: 'false' }, t.to);
+    dispatchParentMessage({ t: 'command', name: 'goto', id: 'heading-two', from: '{"line":null,"offset":0,"y":0}', hold: 'false' }, t.to);
+    dispatchParentMessage({ t: 'command', name: 'goto', id: 'heading-two' }, t.to);
+    expect(r.calls[0]).toEqual(['command', [ROOT_EL, 'goto', { id: 'heading-two', holdBar: false }]]);
+    expect(r.calls[1]).toEqual(['command', [ROOT_EL, 'goto', { id: 'heading-two', from: '{"line":null,"offset":0,"y":0}', holdBar: false }]]);
+    expect((r.calls[2]?.[1][2] as { holdBar?: unknown }).holdBar).toBeUndefined();
+    // an undefined `from` or `holdBar` is absent to the reader; only a hold of 'false' makes holdBar false. The argument object has exactly
+    // the keys id, from and holdBar in all three (an undefined key is a key: a stray one, or a missing one, is red here)
+    const arg = (i: number): Record<string, unknown> => r.calls[i]?.[1][2] as Record<string, unknown>;
+    for (const i of [0, 1, 2]) expect(Object.keys(arg(i)).sort(), `goto ${String(i)}: the keys of its argument`).toEqual(['from', 'holdBar', 'id']);
+    expect(arg(0)['from']).toBeUndefined();
+    expect(arg(0)['holdBar']).toBe(false);
+    expect(arg(1)['from']).toBe('{"line":null,"offset":0,"y":0}');
+    expect(arg(1)['holdBar']).toBe(false);
+    expect(arg(2)['from']).toBeUndefined();
+    expect(arg(2)['holdBar']).toBeUndefined();
   });
 
   it('the older four commands still hand the reader two arguments: the root and the name', () => {
@@ -884,6 +912,26 @@ describe('parseParentMessage: what the frame accepts on the port (Reference §6.
         expect(parseParentMessage(bad), JSON.stringify(bad)).toBeNull();
       }
       expect(parseParentMessage({ t: 'command', name: 'goto', id: 'x'.repeat(256) })).toEqual({ t: 'command', name: 'goto', id: 'x'.repeat(256) });
+    });
+
+    it('goto: hold is optional and its one value is the string false; any other value refuses the whole message (wave 127, part 4)', () => {
+      expect(parseParentMessage({ t: 'command', name: 'goto', id: 'x', hold: 'false' })).toEqual({ t: 'command', name: 'goto', id: 'x', hold: 'false' });
+      expect(parseParentMessage({ t: 'command', name: 'goto', id: 'x', from: TOKEN_TEXT, hold: 'false' })).toEqual({ t: 'command', name: 'goto', id: 'x', from: TOKEN_TEXT, hold: 'false' });
+      // the accepted message has no `hold` key when the host sent none, and no `from` key when it sent none
+      expect(Object.keys(parseParentMessage({ t: 'command', name: 'goto', id: 'x' }) as object)).toEqual(['t', 'name', 'id']);
+      expect(Object.keys(parseParentMessage({ t: 'command', name: 'goto', id: 'x', hold: 'false' }) as object)).toEqual(['t', 'name', 'id', 'hold']);
+      for (const hold of [false, true, 'true', '', 'False', ' false', 0, 1, null, undefined, {}, ['false']]) {
+        expect(parseParentMessage({ t: 'command', name: 'goto', id: 'x', hold }), String(hold)).toBeNull();
+        expect(parseParentMessage({ t: 'command', name: 'goto', id: 'x', from: TOKEN_TEXT, hold }), `from and ${String(hold)}`).toBeNull();
+      }
+      expect(parseParentMessage(Object.defineProperty({ t: 'command', name: 'goto', id: 'x' }, 'hold', { get: () => 'false', enumerable: true }))).toBeNull();
+      // a valid hold does not excuse a bad id or a bad from
+      expect(parseParentMessage({ t: 'command', name: 'goto', id: 'a b', hold: 'false' })).toBeNull();
+      expect(parseParentMessage({ t: 'command', name: 'goto', id: 'x', from: 7, hold: 'false' })).toBeNull();
+      // `hold` belongs to goto alone
+      for (const name of ['jump', 'settings', 'contents', 'outline', 'close-overlay', 'print-figures']) {
+        expect(parseParentMessage({ t: 'command', name, hold: 'false' }), name).toBeNull();
+      }
     });
 
     it('goto: from is a string of at most 4096 code units, and nothing deeper (P1c, B4)', () => {

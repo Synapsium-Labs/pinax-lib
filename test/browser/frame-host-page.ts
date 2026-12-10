@@ -44,6 +44,13 @@
 //   - `forgeRegister` (B5.5): a capture listener on the document that, from inside the real Mermaid registration of a
 //     late insertion, dispatches a forged `docserver:register` carrying a fake API (on the body, on the inserted
 //     element, or, after stopping the real event, on the inserted script's Text child), and counts the fake's calls;
+//   - `flashLog` (the opening-mark rows): a MutationObserver on the document's `class` attributes, from the document's first
+//     moment, that records each write that adds or removes the class `flash` on an element (its id, whether the write added or
+//     removed it, and the frame's time of the callback, the clock `diagramsAtReady` reads too). It substitutes no built-in;
+//   - `slowMermaid` (the opening-mark rows): a capture listener on the document that hides the shipped Mermaid build's
+//     `docserver:register` and registers a copy of its API whose `render` answers the given milliseconds later (the shipped
+//     build itself draws, so the manifest's check of the asset still holds; only the time of its first answer moves), so a
+//     document with a fence settles, and the frame posts ready, that long after enhance;
 //   - `holdSettled` (B5.7): holds the font-face probe for a second (it wraps FontFaceSet.prototype.load before the
 //     bootstrap captures it), so the frame is still booting when an early op reaches its port.
 // The record sits under a symbol key, so no authored id can shadow it.
@@ -101,6 +108,10 @@ export interface InitHow {
    * inserted script's Text child (the forged event bubbles to the element). The fake's calls are counted in the record.
    */
   readonly forgeRegister?: 'other' | 'inserted' | 'text';
+  /** The opening-mark rows: record every write that adds or removes the class `flash` (FrameRecord.flashes). */
+  readonly flashLog?: boolean;
+  /** The opening-mark rows: the shipped Mermaid build's render answers this many ms late (the build itself draws). */
+  readonly slowMermaid?: number;
   /** The B5.7 'before settled' row: the frame's font-face probe is held for a second, so the frame stays unsettled. */
   readonly holdSettled?: boolean;
   /**
@@ -146,6 +157,8 @@ export interface FrameRecord {
   readonly forged: { readonly dispatched: number; readonly fakeCalls: number };
   /** Every op the frame posted on a MessagePort (with `posts`): its `t`, and an error's `why`. */
   readonly posts: readonly { readonly t: string; readonly why?: string }[];
+  /** With `flashLog`: each write that added (`on`) or removed the class `flash`, the element's id and the frame time of the callback. */
+  readonly flashes: readonly { readonly id: string; readonly on: boolean; readonly at: number }[];
 }
 
 interface HostApi {
@@ -246,10 +259,10 @@ const PAGE = `<!doctype html>
 
 /** The init script, or null when nothing is asked for: in the srcdoc document only, each part opt-in. */
 function initScript(how: InitHow): string | null {
-  if (how.forgeRegister === undefined && how.holdSettled !== true && how.measure !== true && how.countCloses !== true && how.observeDiagrams !== true && how.diagramsAtReady !== true && how.stepWallClock !== true && how.posts !== true && how.violationBeforeStart !== true) return null;
+  if (how.forgeRegister === undefined && how.holdSettled !== true && how.measure !== true && how.countCloses !== true && how.observeDiagrams !== true && how.diagramsAtReady !== true && how.stepWallClock !== true && how.posts !== true && how.violationBeforeStart !== true && how.flashLog !== true && how.slowMermaid === undefined) return null;
   return `(() => {
   if (location.href !== 'about:srcdoc') return;
-  const rec = { dcl: null, root: null, closed: 0, diagrams: [], ready: [], posts: [], wallOffset: 0, forged: { dispatched: 0, fakeCalls: 0 } };
+  const rec = { dcl: null, root: null, closed: 0, diagrams: [], ready: [], posts: [], flashes: [], wallOffset: 0, forged: { dispatched: 0, fakeCalls: 0 } };
   Object.defineProperty(window, Symbol.for('frame-test.record'), { value: rec });
   if (${String(how.stepWallClock === true)}) {
     const now = Date.now;
@@ -312,6 +325,40 @@ function initScript(how: InitHow): string | null {
     document.addEventListener('DOMContentLoaded', () => {
       document.dispatchEvent(new SecurityPolicyViolationEvent('securitypolicyviolation', { documentURI: location.href, violatedDirective: 'script-src-elem', effectiveDirective: 'script-src-elem', originalPolicy: '', disposition: 'enforce', blockedURI: 'inline', statusCode: 0 }));
     });
+  }
+  if (${String(how.flashLog === true)}) {
+    const perfNow = Performance.prototype.now;
+    const perf = performance;
+    new MutationObserver((list) => {
+      const at = perfNow.call(perf);
+      const had = (v) => (v || '').split(' ').includes('flash');
+      list.forEach((m, i) => {
+        // what the write left: the next write of the same element in this batch says what it was before, else the element says now
+        const next = list.slice(i + 1).find((n) => n.target === m.target);
+        const is = next === undefined ? m.target.classList.contains('flash') : had(next.oldValue);
+        if (had(m.oldValue) !== is) rec.flashes.push({ id: m.target.id, on: is, at });
+      });
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+  }
+  if (${String(how.slowMermaid !== undefined)}) {
+    const ms = ${JSON.stringify(how.slowMermaid ?? 0)};
+    let busy = false;
+    document.addEventListener('docserver:register', (e) => {
+      const d = e.detail;
+      if (busy || typeof d !== 'object' || d === null || d.name !== 'mermaid') return;
+      busy = true;
+      try {
+        Event.prototype.stopImmediatePropagation.call(e);
+        const real = d.api;
+        const slow = Object.freeze({
+          ...real,
+          render: (...args) => new Promise((resolve) => setTimeout(resolve, ms)).then(() => real.render(...args)),
+        });
+        e.target.dispatchEvent(new CustomEvent('docserver:register', { detail: Object.freeze({ name: 'mermaid', api: slow }), bubbles: true }));
+      } finally {
+        busy = false;
+      }
+    }, true);
   }
   if (${String(how.holdSettled === true)}) {
     const load = FontFaceSet.prototype.load;
@@ -472,8 +519,8 @@ async function openContext(browser: Browser, how: InitHow, files: ReadonlyMap<st
       frame().evaluate(() => {
         const r = (window as unknown as Record<symbol, FrameRecord | undefined>)[Symbol.for('frame-test.record')];
         return r === undefined
-          ? { dcl: null, root: null, closed: -1, origin: -1, diagrams: [], ready: [], posts: [], forged: { dispatched: 0, fakeCalls: 0 } }
-          : { dcl: r.dcl, root: r.root, closed: r.closed, origin: performance.timeOrigin, diagrams: [...r.diagrams], ready: [...r.ready], posts: [...r.posts], forged: { ...r.forged } };
+          ? { dcl: null, root: null, closed: -1, origin: -1, diagrams: [], ready: [], posts: [], flashes: [], forged: { dispatched: 0, fakeCalls: 0 } }
+          : { dcl: r.dcl, root: r.root, closed: r.closed, origin: performance.timeOrigin, diagrams: [...r.diagrams], ready: [...r.ready], posts: [...r.posts], flashes: [...r.flashes], forged: { ...r.forged } };
       }),
   };
 }
@@ -514,7 +561,7 @@ export async function openFrameHost(browser: Browser, how: InitHow = {}, served:
 // ───────── the library page: `./host` as the parent (Task 10) ─────────
 
 /** The callbacks a library mount gives, each recorded. */
-export type LibCallback = 'onLink' | 'onHash' | 'copy' | 'changes' | 'openVersion' | 'onProgress' | 'onPrintFigure' | 'onReader';
+export type LibCallback = 'onLink' | 'onHash' | 'copy' | 'changes' | 'openVersion' | 'onProgress' | 'onPrintFigure' | 'onReader' | 'onPlace';
 
 /** One library mount: the document, the assets and the adapters, as plain data the page turns into adapters. */
 export interface LibMountSpec {
@@ -541,6 +588,14 @@ export interface LibMountSpec {
   readonly callbacks?: readonly LibCallback[];
   /** What the changes adapter answers; default null. */
   readonly changesReply?: unknown;
+  /**
+   * A host's sheet in miniature (wave 127, part 5): the onLink adapter (given with the `onLink` callback) also opens a modal
+   * `<dialog id="sheet">` holding one button, `#sheet-cancel`, which has focus; that button closes the dialog and gives focus
+   * back to the frame (`iframe.focus()`), as a host's Cancel does.
+   */
+  readonly sheet?: boolean;
+  /** With `sheet`: open it non-modally (`dialog.show()`), so the frame is not inert while it is up (the reader can move focus inside the frame). */
+  readonly sheetModeless?: boolean;
 }
 
 /** One thing a library mount's adapters saw. */
@@ -575,6 +630,7 @@ interface LibApi {
   command(name: string): void;
   setReading(mode: string): void;
   printFigures(): void;
+  goto(id: string, from?: string, how?: { holdBar?: boolean }): void;
   destroy(): void;
   releaseLoader(): void;
   record(): LibRecord;
@@ -582,7 +638,7 @@ interface LibApi {
 
 declare global {
   interface Window {
-    __docHostLib?: { readonly mountDocFrame: (el: HTMLElement, o: { document: unknown; adapters: unknown }) => { update(d: unknown): void; setPrefs(p: unknown): void; command(name: string): void; setReading(mode: string): void; printFigures(): void; destroy(): void } };
+    __docHostLib?: { readonly mountDocFrame: (el: HTMLElement, o: { document: unknown; adapters: unknown }) => { update(d: unknown): void; setPrefs(p: unknown): void; command(name: string): void; setReading(mode: string): void; printFigures(): void; goto(id: string, from?: string, how?: { holdBar?: boolean }): void; destroy(): void } };
     __libHost?: LibApi;
   }
 }
@@ -618,7 +674,7 @@ function libMain(): void {
     },
     true,
   );
-  let frame: { update(d: unknown): void; setPrefs(p: unknown): void; command(name: string): void; setReading(mode: string): void; printFigures(): void; destroy(): void } | null = null;
+  let frame: { update(d: unknown): void; setPrefs(p: unknown): void; command(name: string): void; setReading(mode: string): void; printFigures(): void; goto(id: string, from?: string, how?: { holdBar?: boolean }): void; destroy(): void } | null = null;
   let release: () => void = () => undefined;
   const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v ?? null)) as unknown;
   const api = {
@@ -637,6 +693,8 @@ function libMain(): void {
       changesReply?: unknown;
       features?: unknown;
       appearance?: unknown;
+      sheet?: boolean;
+      sheetModeless?: boolean;
     }): void {
       const log =
         (kind: string) =>
@@ -685,9 +743,28 @@ function libMain(): void {
       if (spec.features !== undefined) adapters['features'] = spec.features;
       if (spec.appearance !== undefined) adapters['appearance'] = spec.appearance;
       if (callbacks.includes('onLink')) adapters['onLink'] = log('onLink');
+      if (callbacks.includes('onLink') && spec.sheet === true) {
+        const sheet = document.createElement('dialog');
+        sheet.id = 'sheet';
+        const cancel = document.createElement('button');
+        cancel.id = 'sheet-cancel';
+        cancel.textContent = 'Cancel';
+        cancel.addEventListener('click', () => {
+          sheet.close();
+          container.querySelector('iframe')?.focus();
+        });
+        sheet.append(cancel);
+        document.body.append(sheet);
+        adapters['onLink'] = (href: unknown): void => {
+          log('onLink')(href);
+          if (spec.sheetModeless === true) sheet.show();
+          else sheet.showModal();
+        };
+      }
       if (callbacks.includes('onHash')) adapters['onHash'] = log('onHash');
       if (callbacks.includes('onProgress')) adapters['onProgress'] = log('onProgress');
       if (callbacks.includes('onReader')) adapters['onReader'] = log('onReader');
+      if (callbacks.includes('onPlace')) adapters['onPlace'] = log('onPlace');
       if (callbacks.includes('onPrintFigure')) adapters['onPrintFigure'] = (f: { i: number; n: number; png: string }) => log('onPrintFigure')({ i: f.i, n: f.n, png: f.png });
       if (callbacks.includes('copy')) adapters['copy'] = (text: string, check: unknown) => log('copy')({ text, check });
       if (callbacks.includes('openVersion')) adapters['openVersion'] = log('openVersion');
@@ -716,6 +793,9 @@ function libMain(): void {
     },
     printFigures(): void {
       frame?.printFigures();
+    },
+    goto(id: string, from?: string, how?: { holdBar?: boolean }): void {
+      frame?.goto(id, from, how);
     },
     destroy(): void {
       frame?.destroy();
@@ -795,6 +875,8 @@ export interface LibHost {
   setReading(mode: string): Promise<void>;
   /** DocFrame.printFigures (docserver parity T6): opens a print run and asks the frame for its figures. */
   printFigures(): Promise<void>;
+  /** DocFrame.goto(id, from?, how?) (the mount needs the `onPlace` callback): takes the frame to a place. */
+  goto(id: string, from?: string, how?: { holdBar?: boolean }): Promise<void>;
   destroy(): Promise<void>;
   /** Settle the deferred `loadMermaid` of the latest mount (spec.loader 'deferred') with spec.mermaidText. */
   releaseLoader(): Promise<void>;
@@ -850,6 +932,7 @@ ${served.hostBar === true ? '<div class="host-bar"><button id="host-settings" da
     command: (name) => p.evaluate((n) => (window.__libHost as LibApi).command(n), name),
     setReading: (mode) => p.evaluate((m) => (window.__libHost as LibApi).setReading(m), mode),
     printFigures: () => p.evaluate(() => (window.__libHost as LibApi).printFigures()),
+    goto: (id, from, how) => p.evaluate(([i, f, h]) => (window.__libHost as LibApi).goto(i, f, h), [id, from, how] as const),
     destroy: () => p.evaluate(() => (window.__libHost as LibApi).destroy()),
     releaseLoader: () => p.evaluate(() => (window.__libHost as LibApi).releaseLoader()),
     lib,

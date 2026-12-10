@@ -264,6 +264,46 @@
 [data-docreader-root][data-docreader-root]:not(i) h4 { font-family: var(--sans); font-size: calc(.84 * var(--rem)); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-muted); margin-top: 1.8em; margin-bottom: .5em; }
 [data-docreader-root][data-docreader-root]:not(i) h5,
 [data-docreader-root][data-docreader-root]:not(i) h6 { font-family: var(--sans); font-size: calc(.9 * var(--rem)); }
+/* A comment anchor (render()'s `<!-- id:X -->`, an empty span) written under a heading is that heading's place. The browser's own
+   fragment scroll (location.hash, scrollIntoView() on the anchor, no call into the library) puts the anchor, not the heading, at the
+   `[id]` margin above, which would leave the heading above the window: so the anchor carries that margin plus the heading's own box
+   above it, as the heading rules here set it: its border-top, padding-top, one line and margin-bottom, all in the heading's em or
+   `--rem`, per level (the phone width and the sans face change h2's and h3's size; a numbered h2 whose number sits on its own line,
+   below 900px or below 1020px when wide, is one such line taller). The first three anchors of a run are matched, each directly after
+   the heading or after one control of the library (a fold note) that sits between them; written as the anchor after any of those six
+   shapes, since a later sibling form (`~`) would also match a lone anchor further down the section. Known misses: a heading of more
+   than one line lands that much above; the first h2 after the byline (no border or padding), an In short h2, and an anchor right
+   after the title (the byline and facts between) are not the box measured here. */
+[data-docreader-root][data-docreader-root]:not(i) :is(h1, h1 + [data-docreader-chrome], h1 + .doc-anchor, h1 + [data-docreader-chrome] + .doc-anchor, h1 + .doc-anchor + .doc-anchor, h1 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1.6 * clamp(calc(2.05 * var(--rem)), calc(1.3 * var(--rem)) + 2.6vw, calc(3.05 * var(--rem)))); }
+[data-docreader-root][data-docreader-root]:not(i) :is(h2, h2 + [data-docreader-chrome], h2 + .doc-anchor, h2 + [data-docreader-chrome] + .doc-anchor, h2 + .doc-anchor + .doc-anchor, h2 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 4.2444 * var(--rem)); }
+[data-docreader-root][data-docreader-root]:not(i) :is(h3, h3 + [data-docreader-chrome], h3 + .doc-anchor, h3 + [data-docreader-chrome] + .doc-anchor, h3 + .doc-anchor + .doc-anchor, h3 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 2.268 * var(--rem)); }
+[data-docreader-root][data-docreader-root]:not(i) :is(h4, h4 + [data-docreader-chrome], h4 + .doc-anchor, h4 + [data-docreader-chrome] + .doc-anchor, h4 + .doc-anchor + .doc-anchor, h4 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1.512 * var(--rem)); }
+[data-docreader-root][data-docreader-root]:not(i) :is(h5, h5 + [data-docreader-chrome], h5 + .doc-anchor, h5 + [data-docreader-chrome] + .doc-anchor, h5 + .doc-anchor + .doc-anchor, h5 + [data-docreader-chrome] + .doc-anchor + .doc-anchor, h6, h6 + [data-docreader-chrome], h6 + .doc-anchor, h6 + [data-docreader-chrome] + .doc-anchor, h6 + .doc-anchor + .doc-anchor, h6 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1.92 * var(--rem)); }
+@media (max-width: 700px) {
+  [data-docreader-root][data-docreader-root]:not(i) :is(h2, h2 + [data-docreader-chrome], h2 + .doc-anchor, h2 + [data-docreader-chrome] + .doc-anchor, h2 + .doc-anchor + .doc-anchor, h2 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 3.7204 * var(--rem)); }
+  [data-docreader-root][data-docreader-root]:not(i) :is(h3, h3 + [data-docreader-chrome], h3 + .doc-anchor, h3 + [data-docreader-chrome] + .doc-anchor, h3 + .doc-anchor + .doc-anchor, h3 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 2.088 * var(--rem)); }
+}
+[data-docreader-root][data-docreader-root]:not(i)[data-font="sans"] :is(h2, h2 + [data-docreader-chrome], h2 + .doc-anchor, h2 + [data-docreader-chrome] + .doc-anchor, h2 + .doc-anchor + .doc-anchor, h2 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 3.93 * var(--rem)); }
+[data-docreader-root][data-docreader-root]:not(i)[data-font="sans"] :is(h3, h3 + [data-docreader-chrome], h3 + .doc-anchor, h3 + [data-docreader-chrome] + .doc-anchor, h3 + .doc-anchor + .doc-anchor, h3 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 2.106 * var(--rem)); }
+/* a numbered h2 whose number is on its own line: 1.17 --rem more (the number's .78 --rem line and its .5em margin); at the media conditions of `h2 .sec-no` above */
+@media (max-width: 899px) {
+  [data-docreader-root][data-docreader-root]:not(i) :is(h2:has(> .sec-no), h2:has(> .sec-no) + [data-docreader-chrome], h2:has(> .sec-no) + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor, h2:has(> .sec-no) + .doc-anchor + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 5.4144 * var(--rem)); }
+}
+@media (max-width: 700px) {
+  [data-docreader-root][data-docreader-root]:not(i) :is(h2:has(> .sec-no), h2:has(> .sec-no) + [data-docreader-chrome], h2:has(> .sec-no) + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor, h2:has(> .sec-no) + .doc-anchor + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 4.8904 * var(--rem)); }
+}
+@media (max-width: 899px) {
+  [data-docreader-root][data-docreader-root]:not(i)[data-font="sans"] :is(h2:has(> .sec-no), h2:has(> .sec-no) + [data-docreader-chrome], h2:has(> .sec-no) + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor, h2:has(> .sec-no) + .doc-anchor + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 5.1 * var(--rem)); }
+}
+@media (max-width: 1019px) {
+  [data-docreader-root][data-docreader-root]:not(i)[data-width="wide"] :is(h2:has(> .sec-no), h2:has(> .sec-no) + [data-docreader-chrome], h2:has(> .sec-no) + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor, h2:has(> .sec-no) + .doc-anchor + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 5.4144 * var(--rem)); }
+}
+@media (max-width: 700px) {
+  [data-docreader-root][data-docreader-root]:not(i)[data-width="wide"] :is(h2:has(> .sec-no), h2:has(> .sec-no) + [data-docreader-chrome], h2:has(> .sec-no) + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor, h2:has(> .sec-no) + .doc-anchor + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 4.8904 * var(--rem)); }
+}
+@media (max-width: 1019px) {
+  [data-docreader-root][data-docreader-root]:not(i)[data-width="wide"][data-font="sans"] :is(h2:has(> .sec-no), h2:has(> .sec-no) + [data-docreader-chrome], h2:has(> .sec-no) + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor, h2:has(> .sec-no) + .doc-anchor + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 5.1 * var(--rem)); }
+}
 /* section numbers hang in the margin like a book's; inline on narrow screens */
 [data-docreader-root] h2 .sec-no { position: absolute; right: calc(100% + 22px); top: 1.02em; font-family: var(--sans); font-size: calc(.9 * var(--rem)); font-weight: 600; color: var(--accent); font-variant-numeric: lining-nums tabular-nums; letter-spacing: .02em; line-height: 1; white-space: nowrap; }
 [data-docreader-root] h2 .sec-no::before { content: "§ "; font-weight: 400; }
@@ -905,6 +945,26 @@
   [data-docreader-root] *,
   [data-docreader-root] *::before,
   [data-docreader-root] *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+/* The flash under reduced motion: the animation above is off, so the mark is its first frame held for as long as the class
+   `flash` is on (the library takes it off after FLASH_MS): the flash's own colour and nothing new. A block gets the ground and
+   the 8px ring of the animation. A table row's cells, a changed block and a deleted one get the ground only, as their cell-form
+   animation does, and a row's own box draws nothing, so the tint is one layer. A code block (a bare `pre`, or the `.codehilite`
+   wrapper of a fenced one) keeps its own ground, because the code ink is held to that ground and to no other: its mark is the
+   ring alone, with a changed block's bar kept. The strip of a changed block's bar that leads in to its box stays its own rose.
+   The bar is the one the block shows without the flash: a hosted root's (the attribute `data-docreader-hosted`) is four stripes,
+   not two, so a changed code block of a hosted root has a rule of its own after the others, with the same ring, those four
+   stripes and one attribute more to outweigh the rule before it (both are `!important`).
+   An animation loses to an `!important` ground, so a static tint needs the weight to win over each of them (a changed block's,
+   a changed or flagged row's, a table's cells', the opened row of the review layout's compact table): `!important`, and the
+   root attribute repeated. Screen only: what a page prints is not a mark. */
+@media screen and (prefers-reduced-motion: reduce) {
+  [data-docreader-root][data-docreader-root][data-docreader-root]:not(i) .flash:not(.chg):not(.chg-del):not(tr):not(pre):not(.codehilite) { background-color: var(--accent-soft) !important; box-shadow: 0 0 0 8px var(--accent-soft) !important; }
+  [data-docreader-root][data-docreader-root][data-docreader-root]:not(i) :is(.chg, .chg-del).flash:not(tr):not(pre):not(.codehilite) { background-color: var(--accent-soft) !important; }
+  [data-docreader-root][data-docreader-root][data-docreader-root][data-docreader-root][data-docreader-root]:not(i) tr.flash > td { background-color: var(--accent-soft) !important; }
+  [data-docreader-root][data-docreader-root][data-docreader-root]:not(i) :is(pre, .codehilite).flash:not(.chg) { box-shadow: 0 0 0 8px var(--accent-soft) !important; }
+  [data-docreader-root][data-docreader-root][data-docreader-root]:not(i) :is(pre, .codehilite).chg.flash { box-shadow: 0 0 0 8px var(--accent-soft), calc(var(--chg-x) * -1) 0 0 var(--chg-bg), calc(var(--chg-x) * -1 - 3px) 0 0 var(--chg) !important; }
+  [data-docreader-root][data-docreader-root][data-docreader-root][data-docreader-hosted]:not(i) :is(pre, .codehilite).chg.flash { box-shadow: 0 0 0 8px var(--accent-soft), calc(var(--chg-x) * -1 + 3px) 0 0 var(--chg-bg), calc(var(--chg-x) * -1 + 1px) 0 0 var(--chg), calc(var(--chg-x) * -1 - 1px) 0 0 var(--chg-gap), calc(var(--chg-x) * -1 - 3px) 0 0 var(--chg) !important; }
 }
 /* ─── dialogs: quick jump and the keys sheet ─────────────────────────────── */
 [data-docreader-root][data-docreader-root][data-docreader-root] .jump,

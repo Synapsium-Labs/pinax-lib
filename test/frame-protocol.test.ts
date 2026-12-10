@@ -168,7 +168,7 @@ describe('OP_KEYS: the op key sets per t, one table for both parsers', () => {
       prefs: ['t', 'theme', 'width', 'font'],
       'changes.result': ['t', 'sha', 'ranges', 'removedAfter', 'unavailable'],
       mermaid: ['t', 'text', 'unavailable'],
-      command: ['t', 'name', 'id', 'from'],
+      command: ['t', 'name', 'id', 'from', 'hold'],
       appearance: ['t', 'v', 'appearance'],
       reading: ['t', 'mode'],
       ready: ['t', 'v', 'nonce'],
@@ -232,7 +232,7 @@ describe('B7: the command op and the progress op (batch 1.1, C108)', () => {
     expect([...COMMAND_OPS]).toEqual(['jump', 'settings', 'contents', 'outline', 'close-overlay', 'goto', 'print-figures']);
     expect(Object.isFrozen(COMMAND_OPS)).toBe(true);
     expectTypeOf<Extract<ParentToFrame, { t: 'command' }>['name']>().toEqualTypeOf<(typeof COMMAND_OPS)[number]>();
-    expectTypeOf<Extract<ParentToFrame, { t: 'command'; name: 'goto' }>>().toEqualTypeOf<{ t: 'command'; name: 'goto'; id: string; from?: string }>();
+    expectTypeOf<Extract<ParentToFrame, { t: 'command'; name: 'goto' }>>().toEqualTypeOf<{ t: 'command'; name: 'goto'; id: string; from?: string; hold?: 'false' }>();
     expectTypeOf<Extract<FrameToParent, { t: 'progress' }>['p']>().toEqualTypeOf<string>();
   });
 
@@ -494,14 +494,16 @@ function frameReads(m: unknown, ports: number, channel: 'window' | 'port', ctx: 
   }
   if (t === 'command') {
     // command: {name}, a string that is one of the seven command names; `goto` alone carries `id` (required, the fragment
-    // grammar) and `from` (optional, a string of at most 4096 code units); every other name carries neither.
+    // grammar), `from` (optional, a string of at most 4096 code units) and `hold` (optional, the string 'false'); every other name carries none.
     const name = o['name'];
     if (typeof name !== 'string') return refuse('type');
     if (!(COMMAND_OPS as readonly string[]).includes(name)) return refuse('type');
-    if (name !== 'goto') return Object.hasOwn(o, 'id') || Object.hasOwn(o, 'from') ? refuse('keys') : ACCEPT;
+    if (name !== 'goto') return Object.hasOwn(o, 'id') || Object.hasOwn(o, 'from') || Object.hasOwn(o, 'hold') ? refuse('keys') : ACCEPT;
     if (!Object.hasOwn(o, 'id')) return refuse('keys');
     if (typeof o['id'] !== 'string') return refuse('type');
     if (!isFragmentId(o['id'])) return refuse('hash');
+    // `hold` (wave 127): optional, its one value the string 'false'; any other value refuses the whole message as a type fault.
+    if (Object.hasOwn(o, 'hold') && o['hold'] !== 'false') return refuse('type');
     if (!Object.hasOwn(o, 'from')) return ACCEPT;
     if (typeof o['from'] !== 'string') return refuse('type');
     return o['from'].length <= 4096 ? ACCEPT : refuse('oversize');
@@ -685,7 +687,7 @@ describe('B7.1 conformance/bridge-cases.json: the progress and command battery, 
     expect(find((c, m) => m['t'] === 'command' && m['name'] === 'goto' && c.verdict === 'accept' && c.channel === 'port').length).toBeGreaterThanOrEqual(4);
     expect(find((c, m) => m['t'] === 'command' && typeof m['name'] === 'string' && !(COMMAND_OPS as readonly string[]).includes(m['name']) && c.reason === 'type').length).toBeGreaterThanOrEqual(1);
     expect(find((c, m) => m['t'] === 'command' && Object.hasOwn(m, 'name') && typeof m['name'] !== 'string' && c.reason === 'type').length).toBeGreaterThanOrEqual(1);
-    expect(find((c, m) => m['t'] === 'command' && m['name'] === 'jump' && Object.keys(m).length === 3 && c.reason === 'keys')).toHaveLength(1);
+    expect(find((c, m) => m['t'] === 'command' && m['name'] === 'jump' && Object.keys(m).length === 3 && !Object.hasOwn(m, 'hold') && c.reason === 'keys')).toHaveLength(1);
     expect(find((c, m) => m['t'] === 'command' && !Object.hasOwn(m, 'name') && c.reason === 'keys')).toHaveLength(1);
     expect(find((c, m) => m['t'] === 'command' && c.channel === 'window' && c.reason === 'unknown-op')).toHaveLength(1);
     expect(find((c, m) => m['t'] === 'command' && (c.ports ?? 0) === 1 && c.reason === 'port')).toHaveLength(1);
@@ -744,6 +746,16 @@ describe('the parity wire (docserver parity T1): the places, the print figures a
       expect(refused.filter((c) => c.reason === 'keys' && Object.hasOwn(c.message as object, 'id')), name).toHaveLength(1);
       expect(refused.filter((c) => c.reason === 'keys' && Object.hasOwn(c.message as object, 'from')), name).toHaveLength(1);
     }
+  });
+
+  it('the goto hold fixtures are in the corpus (wave 127): hold false alone and with a from accepted; the boolean, \'true\', \'\' and 1 are type faults; jump and close-overlay refuse it as keys', () => {
+    const holds = CASES.messages.filter((c) => isPlain(c.message) && c.message['t'] === 'command' && Object.hasOwn(c.message, 'hold'));
+    const by = (pred: (m: Record<string, unknown>) => boolean): Verdict[] =>
+      holds.filter((c) => pred(c.message as Record<string, unknown>)).map((c) => (c.verdict === 'accept' ? ACCEPT : refuse(c.reason as string)));
+    expect(by((m) => m['name'] === 'goto' && m['hold'] === 'false' && !Object.hasOwn(m, 'from'))).toEqual([ACCEPT]);
+    expect(by((m) => m['name'] === 'goto' && m['hold'] === 'false' && typeof m['from'] === 'string')).toEqual([ACCEPT]);
+    for (const bad of [false, 'true', '', 1]) expect(by((m) => m['name'] === 'goto' && m['hold'] === bad), String(bad)).toEqual([refuse('type')]);
+    for (const name of ['jump', 'close-overlay']) expect(by((m) => m['name'] === name), name).toEqual([refuse('keys')]);
   });
 
   it('the ./frame entry exports the anchor helpers, the place kinds and the new limits (semver surface)', async () => {

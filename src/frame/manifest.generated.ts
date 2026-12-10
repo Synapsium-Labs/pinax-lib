@@ -5,16 +5,16 @@
 // layout's), else null. A frame inlines exactly one layout's assets; the size contract (test/size-contract.test.ts) counts by it.
 export const FRAME_MANIFEST = {
   guard: { path: "frame/guard.js", sha256: "ff3c25da5703bc06d40ca0412b2e760c619a73a4153306f4d0f3b662bda65c4d", bytes: 3643, chars: 3643, csp: "'sha256-/zwl2lcDvAbUDKBBKy52DGGac6QVMwb00PO2Yr2mXE0='", layout: null },
-  bootstrap: { path: "frame/bootstrap.js", sha256: "d0ab0f7e312251e25005b7c090dbb8129a971c0755d456cf35f82fe450d26c63", bytes: 32681, chars: 32681, csp: "'sha256-0KsPfjEiUeJQBbfAkNu4EpqXHAdV1FbPNfgv5FDSbGM='", layout: null },
-  enhance: { path: "frame/enhance.js", sha256: "d2c7df4e3c29a12555c3324333a5a52def3c3f02290b510fd4abc658521f076b", bytes: 233577, chars: 233559, csp: "'sha256-0sffTjwpoSVVwzJDM6WlLe88PwIpC1EP1KvGWFIfB2s='", layout: "default" },
-  css: { path: "frame/reader.css", sha256: "32aa81ef916560fe4a304599dfcebcd96cd4825e1d8c33d0e6ae81916d563529", bytes: 566226, chars: 563946, csp: null, layout: null },
+  bootstrap: { path: "frame/bootstrap.js", sha256: "b86cda3d38f60d71aabc03d7df2bd04f630d91e60d989cb77ef8898069fd1add", bytes: 32735, chars: 32735, csp: "'sha256-uGzaPTj2DXGqvAPX3yvQT2MNkeYNmJy3fviJgGn9Gt0='", layout: null },
+  enhance: { path: "frame/enhance.js", sha256: "1c68f0e15e63c75ca385dba841eb20da2f3033551de882a06bc9bde6f9fc7e28", bytes: 234999, chars: 234981, csp: "'sha256-HGjw4V5jx1yjhduoQesg2i8wM1Ud6IKga8m95vn8fig='", layout: "default" },
+  css: { path: "frame/reader.css", sha256: "fa1c3ee079531db8e766f4c68cae8cc1d8936c075a89e2c951fc2833543b1be4", bytes: 576658, chars: 574378, csp: null, layout: null },
   mermaid: { path: "mermaid/mermaid.frame.js", sha256: "7585b2055ba386b9acff71b9c8a0c40b36dec79c2106a4aa56048c8fe59832c3", bytes: 3747084, chars: 3746940, csp: "'sha256-dYWyBVujhrms/3G5yKDECzbex5whBqSqVgSMj+WYMsM='", layout: null },
-  enhanceClassic: { path: "frame/enhance-classic.js", sha256: "a38e327fe8e84040670b7e55bd4ec7c96104101b4ed153164222d6641df39b66", bytes: 150231, chars: 150222, csp: "'sha256-o44yf+joQEBnC35VvU7HyWEEEBtO0VMWQiLWZB3zm2Y='", layout: "classic" },
+  enhanceClassic: { path: "frame/enhance-classic.js", sha256: "add0ac10d0483f90c59e2196f93eed4abf99a122e57adc35ff9fb3ffb0cbd496", bytes: 151597, chars: 151588, csp: "'sha256-rdCsENBIP5DFniGW+T7tSr+ZoSLletw1/5+z/7DL1JY='", layout: "classic" },
   cssClassic: { path: "frame/layout-classic.css", sha256: "90de780c9e0f98fea4bb916357b1ce74a962e577027e1cb88f28e0470b7ea23c", bytes: 4205, chars: 4205, csp: null, layout: "classic" },
-  enhanceEditorial: { path: "frame/enhance-editorial.js", sha256: "b927eed071e344802fe8791db248f104e0313e65e6a6fa0929d35a2241f65d68", bytes: 171007, chars: 170989, csp: "'sha256-uSfu0HHjRIAv6HkdskjxBOAxPmXmpvoJKdNaIkH2XWg='", layout: "editorial" },
+  enhanceEditorial: { path: "frame/enhance-editorial.js", sha256: "60a3b1e0f2957437e8444aabfc6f19b4b124c729f50e9bc7ac3b84a83564a071", bytes: 172387, chars: 172369, csp: "'sha256-YKOx4PKVdDfoREqr/G8ZtLEkxyn1DpvHrDuEqDVkoHE='", layout: "editorial" },
   cssEditorial: { path: "frame/layout-editorial.css", sha256: "c15993de4b7d34298fe9287c25516e8254cc1ff70f5b4c9eca92f731b8835dda", bytes: 3801, chars: 3801, csp: null, layout: "editorial" },
-  enhanceReview: { path: "frame/enhance-review.js", sha256: "0dbc9a178b0d9221a53e59aac5b2b29ef67e57844417e1dbd1e8133efb7d1910", bytes: 200099, chars: 200081, csp: "'sha256-DbyaF4sNkiGlPlmqxbKynvZ+V4REF+Hb0egTPvt9GRA='", layout: "review" },
+  enhanceReview: { path: "frame/enhance-review.js", sha256: "43f8b7a46e114b4cb7a29eceeeb44405ea7346a626e1ff8c63f360bd68374886", bytes: 201509, chars: 201491, csp: "'sha256-Q/i3pG4RS0y3op7O7rREBepzRqYm4f+MY/NgvWg3SIY='", layout: "review" },
   cssReview: { path: "frame/layout-review.css", sha256: "920780aaeccf034223d33179d0f1a77fab74663d317825f75960b7920a7def68", bytes: 8860, chars: 8860, csp: null, layout: "review" },
-  enhanceGuided: { path: "frame/enhance-guided.js", sha256: "3e58f544b6654bb50dc5a2dc9157d27d76a08ebbe8a3faf8a484c1a273a8e8fe", bytes: 189201, chars: 189191, csp: "'sha256-Plj1RLZlS7UNxaLckVfSfXagjrvoo/r4pITBonOo6P4='", layout: "guided" },
+  enhanceGuided: { path: "frame/enhance-guided.js", sha256: "fa8be598a37dde31035beb8510634efed60733049bc4cb4b814ec7059ffc6789", bytes: 190586, chars: 190576, csp: "'sha256-+ovlmKN93jEDW+uFEGNO/tYHMwSbxMtLgU7HBZ/8Z4k='", layout: "guided" },
   cssGuided: { path: "frame/layout-guided.css", sha256: "9ceef0b3f36b5d9ec611767f20622d0edc7cf0a91f76be65e34f61dbb897304c", bytes: 11553, chars: 11553, csp: null, layout: "guided" },
 } as const;
