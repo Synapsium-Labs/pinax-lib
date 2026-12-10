@@ -31,11 +31,11 @@ The browser cases are red, as designed, in rows A1 (the pointer control loses it
 
 ## The fix round: the order of the two events after Enter, by engine
 
-The first hosted run was red on both WebKit legs at one assertion: after Enter the case expected `focusout` and then the window's `blur`, and WebKit gave the window's `blur` first. Chromium gives the other order. The order is a property of each engine, not of timing:
+The first hosted run was red in the WebKit run of both Node legs (22 and 24) at one assertion: after Enter the case expected `focusout` and then the window's `blur`, and WebKit gave the window's `blur` first. Chromium gives the other order. The order is a property of each engine, not of timing:
 
 - WebKit was run locally in the official Playwright container matching this repository's `playwright-core`, 1.63.0. It gave the window's `blur` first in the keyboard case in every run: three times with the file alone, and once beside a loaded unit run. Its pointer control showed the same order.
 - Chromium gave `focusout` first in every run, with the same three alone and one loaded.
-- The hosted WebKit legs gave WebKit's order on both Node versions.
+- The WebKit run of both hosted Node legs (22 and 24) gave WebKit's order.
 
 The case now holds each engine to its own order (`ENTER_ORDER`). It still checks that the link's `focusout` has no related target and that the active element is the body before the give-back. The feature acts at the window's `focus` and does not depend on the order. In WebKit the keyboard case is green: the link is the active element after the give-back, and the scroll position is unchanged (3933 before and after).
 
@@ -48,3 +48,14 @@ WebKit browser column, measured in the container in the same way as the rows abo
 | E1 | Red: 1 failed; the keyboard case (the link is not the active element after the give-back) |
 
 The other rows are held by their unit cases, as in Chromium.
+
+## Fix round 1 (review 5701): the guards no case reached
+
+Method as above for the unit rows (one edit, its search string present exactly once, sha256 of `src/enhance/nav.ts` taken before and equal after the restore, verified for every row; no frame build is needed for a unit row). The unit file is `test/enhance-nav.test.ts` alone (control: 124 passed (124)); the new cases are the last four of the focus-back block there. Browser column: held by the unit cases, for the reason the first section of this file measured (the window focus of a focus move comes before the focusin of the element, and a modal sheet makes the frame inert).
+
+| Row | Guard | Mutation | Measured result |
+|---|---|---|---|
+| F9i | `remember` does nothing once the instance is not live | In src/enhance/nav.ts, in `remember`, replace `    forget();\n    if (!live()) return;\n    held = a;` with `    forget();\n    held = a;` | Red: 1 failed, 123 passed (124); first: focus back on a link the host took (wave 127, part 5; ccrc D-9278) > a keyboard activation that reaches remember after the instance was asked to be destroyed remembers nothing and adds no listener to the document. The case reaches it only through a stand-in, the active-element read in the click handler (just before `remember`) is made to ask for the destroy, which the teardown waits out as it does for any operation. No real path reaches it: the click listener runs inside the instance's operation, which refuses once the instance is not live, and nothing runs between that entry and `remember` that could ask for a destroy (the host is called after it). So the guard is a defence, held by the stand-in's case |
+| F9iii-a | the exemption is for a focusin on the link itself only: a pointerdown on the link forgets it | In src/enhance/nav.ts, replace `    if (event.type === 'focusin' && event.target === held) return;` with `    if (event.target === held) return;` | Red: 1 failed, 123 passed (124); first: focus back on a link the host took (wave 127, part 5; ccrc D-9278) > a pointerdown on the remembered link itself forgets it (only a focusin on the link is exempt) |
+| F9iii-b | a focusin on another element forgets the link (the focusin half of `onTook`) | In src/enhance/nav.ts, replace `    if (event.type === 'focusin' && event.target === held) return;` with `    if (event.type === 'focusin') return;` | Red: 2 failed, 122 passed (124); first: focus back on a link the host took (wave 127, part 5; ccrc D-9278) > CONTROL: a focusin on another element in between forgets it (the capture case below fails with it) |
+| F9iv | the two document listeners are heard in the capture phase: a page handler that stops the event at its target in the bubble phase does not keep the link remembered | In src/enhance/nav.ts, replace `doc.addEventListener(type, onTook, { capture: true, passive: true })` with `doc.addEventListener(type, onTook, { passive: true })` | Red: 1 failed, 123 passed (124); first: focus back on a link the host took (wave 127, part 5; ccrc D-9278) > the two listeners are heard in the capture phase: a page handler that stops the event at its target, in the bubble phase, does not keep the link remembered (the case runs both types, focusin and pointerdown) |

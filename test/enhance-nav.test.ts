@@ -2031,6 +2031,18 @@ function blockAfterAnchors(a: Element): HTMLElement {
   return n as HTMLElement;
 }
 
+/** The class changes of `target`, as the page's observer reports them (read after a microtask). */
+async function classChanges(target: Element, act: () => void): Promise<number> {
+  const seen: MutationRecord[] = [];
+  const watch = new MutationObserver((records) => void seen.push(...records));
+  watch.observe(target, { attributes: true, attributeFilter: ['class'] });
+  act();
+  await Promise.resolve();
+  seen.push(...watch.takeRecords());
+  watch.disconnect();
+  return seen.length;
+}
+
 describe('a mark at the opening hash (wave 127, part 1)', () => {
   const anchorOf1 = (root: Element, id: string): HTMLElement => {
     const found = Array.from(root.querySelectorAll('span.doc-anchor')).find((a) => a.id === id);
@@ -2039,18 +2051,6 @@ describe('a mark at the opening hash (wave 127, part 1)', () => {
   };
 
   const UNDER1 = '# T\n\n## One\n\n<!-- id:one-a -->\n\nText of one.\n\n## Two\n\nText of two.\n';
-
-  /** The class changes of `target`, as the page's observer reports them (read after a microtask). */
-  async function classChanges(target: Element, act: () => void): Promise<number> {
-    const seen: MutationRecord[] = [];
-    const watch = new MutationObserver((records) => void seen.push(...records));
-    watch.observe(target, { attributes: true, attributeFilter: ['class'] });
-    act();
-    await Promise.resolve();
-    seen.push(...watch.takeRecords());
-    watch.disconnect();
-    return seen.length;
-  }
 
   it('opening at a heading id flashes it once: the class is on after the landing and goes after FLASH_MS', async () => {
     stage();
@@ -2114,10 +2114,15 @@ describe('a mark at the opening hash (wave 127, part 1)', () => {
     expect(details.classList.contains('flash')).toBe(true);
     const intoView = s.intoView.length;
     t.run(FLASH_MS - 1);
+    const opening = t.queue.find((q) => q.ms === FLASH_MS); // the opening's own timer, as queued at the landing
+    expect(opening).toBeDefined();
     const changes = await classChanges(details, () => goToHash(root, 'details'));
     expect(changes).toBe(0); // the class was not taken off and put on again
     expect(s.intoView.length).toBe(intoView + 1); // the jump itself ran
     expect(t.delays().filter((ms) => ms === FLASH_MS)).toHaveLength(1); // no second timer
+    // and that one is the opening's own: not cancelled and queued again, which would move the mark's end FLASH_MS past the jump
+    // (the fake queue has no clock, so the identity of the entry is what a re-armed timer cannot keep)
+    expect(t.queue.find((q) => q.ms === FLASH_MS)).toBe(opening);
     expect(details.classList.contains('flash')).toBe(true);
     t.run(FLASH_MS);
     expect(details.classList.contains('flash')).toBe(false); // the first flash's end
@@ -2144,11 +2149,13 @@ describe('a mark at the opening hash (wave 127, part 1)', () => {
 
   it('a goToHash to an anchor whose heading is flashing does not restart it either (the place decides)', async () => {
     stage();
-    const root = mount(UNDER1);
-    await enhance(root, { initialHash: 'one-a' });
-    const one = el(root, 'h2', 'one');
-    expect(await classChanges(one, () => goToHash(root, 'one-a'))).toBe(0);
-    expect(await classChanges(one, () => goToHash(root, 'one'))).toBe(0);
+    // Each name in an opening of its own: the host's first jump spends the opening's mark (fix round 1), so the second name could not follow the first.
+    for (const name of ['one-a', 'one']) {
+      const root = mount(UNDER1);
+      await enhance(root, { initialHash: 'one-a' });
+      const one = el(root, 'h2', 'one');
+      expect(await classChanges(one, () => goToHash(root, name)), name).toBe(0);
+    }
   });
 
   it('CONTROL: goTo still restarts a flash that is on (an in-document link, j and k)', async () => {
@@ -2172,6 +2179,196 @@ describe('a mark at the opening hash (wave 127, part 1)', () => {
     const details = el(root, 'h3', 'details');
     details.classList.add('flash'); // the class alone, as another feature's flash leaves it
     expect(await classChanges(details, () => goToHash(root, 'details'))).toBeGreaterThanOrEqual(2);
+  });
+});
+
+// The opening's mark is the host's first jump's to skip, once, whatever time has passed (wave 127, fix round 1, review 5701): the
+// frame posts `ready` after Mermaid's diagrams settle, so a host's ready-time jump to the opening's own place can come after the
+// mark ended, and it is the opening repeated, not a new arrival. Any other jump, and any in-frame jump, spends that memory.
+describe('the opening\'s mark is spent by the first jump (wave 127, fix round 1)', () => {
+  /** An opening at `details`, its mark ended or not as the case says; the fake timers, the stage and the root. */
+  async function opening(options: { ended?: boolean; onHash?: () => void } = {}) {
+    const s = stage();
+    const t = timers();
+    const root = mount();
+    await enhance(root, { initialHash: 'details', ...(options.onHash === undefined ? {} : { onHash: options.onHash }) });
+    if (options.ended === true) t.run(FLASH_MS);
+    return { s, t, root, details: el(root, 'h3', 'details') };
+  }
+
+  it('the host\'s first jump to the opening\'s own place after its mark ended is the opening repeated: no second mark; the jump itself runs', async () => {
+    const onHash = vi.fn();
+    const { s, t, root, details } = await opening({ ended: true, onHash });
+    expect(details.classList.contains('flash')).toBe(false);
+    const intoView = s.intoView.length;
+    expect(await classChanges(details, () => goToHash(root, 'details'))).toBe(0); // no write of the class at all
+    expect(details.classList.contains('flash')).toBe(false);
+    expect(t.delays().filter((ms) => ms === FLASH_MS)).toEqual([]); // and no timer for one
+    expect(s.intoView.length).toBe(intoView + 1); // the jump ran: reach
+    expect(ctxOf(root).position.barHeld()).toBe(true); // the bar is held
+    ctxOf(root).position.keep(() => undefined);
+    expect(s.intoView.length).toBe(intoView + 2); // and pinned: the next relayout holds it
+    expect(onHash).not.toHaveBeenCalled();
+  });
+
+  it('the host\'s first jump to another place spends it: a later jump to the opening\'s place is a new arrival, marked, even while the opening\'s mark is on', async () => {
+    const { t, root, details } = await opening();
+    const plan = el(root, 'h2', '3-plan');
+    goToHash(root, '3-plan');
+    expect(plan.classList.contains('flash')).toBe(true);
+    expect(details.classList.contains('flash')).toBe(true); // the opening's mark is still on
+    expect(await classChanges(details, () => goToHash(root, 'details'))).toBeGreaterThanOrEqual(2); // off, then on: started again
+    expect(details.classList.contains('flash')).toBe(true);
+    expect(t.delays().filter((ms) => ms === FLASH_MS)).toHaveLength(2); // the plan's and the restarted one's
+    t.run(FLASH_MS);
+    expect(details.classList.contains('flash')).toBe(false);
+  });
+
+  it('...and after the opening\'s mark ended the same: first to another place, then to the opening\'s place, flashes it', async () => {
+    const { t, root, details } = await opening({ ended: true });
+    goToHash(root, '3-plan');
+    t.run(FLASH_MS);
+    goToHash(root, 'details');
+    expect(details.classList.contains('flash')).toBe(true);
+  });
+
+  it('an in-frame jump spends it, a link click or goTo: the host\'s jump to the opening\'s place after it is marked', async () => {
+    for (const how of ['link', 'goTo'] as const) {
+      const { t, root, details } = await opening({ ended: true });
+      if (how === 'link') click(find(root, 'a[href="#2-design"]'));
+      else ctxOf(root).nav.goTo(el(root, 'h2', '2-design'), { focus: false });
+      t.run(FLASH_MS);
+      expect(details.classList.contains('flash'), how).toBe(false);
+      goToHash(root, 'details');
+      expect(details.classList.contains('flash'), how).toBe(true);
+      await destroyEnhancement(root);
+    }
+  });
+
+  it('goTo to the opening\'s own place spends it too (the reader\'s jump to it is not the host\'s repeat of the opening)', async () => {
+    const { t, root, details } = await opening({ ended: true });
+    ctxOf(root).nav.goTo(details, { focus: false, flash: false });
+    expect(details.classList.contains('flash')).toBe(false);
+    goToHash(root, 'details');
+    expect(details.classList.contains('flash')).toBe(true);
+    t.run(FLASH_MS);
+  });
+
+  it('a goTo that returns early (an element that is not in the root) spends nothing', async () => {
+    const { root, details } = await opening({ ended: true });
+    const stray = document.createElement('h3');
+    ctxOf(root).nav.goTo(stray);
+    expect(await classChanges(details, () => goToHash(root, 'details'))).toBe(0);
+  });
+
+  it('the host\'s first jump spends it whatever it does: the from arm, the top arm, an id that names nothing, an empty id', async () => {
+    const token = JSON.stringify({ line: null, offset: 0, y: 0 });
+    const arms: [string, (root: HTMLElement) => void][] = [
+      ['from', (root) => goToHash(root, 'details', token)],
+      ['top', (root) => goToHash(root, null)],
+      ['empty id', (root) => goToHash(root, '')],
+      ['an id that names nothing', (root) => goToHash(root, 'nowhere')],
+    ];
+    for (const [name, arm] of arms) {
+      const { t, root, details } = await opening({ ended: true });
+      arm(root);
+      expect(details.classList.contains('flash'), name).toBe(false); // the arm marks nothing
+      goToHash(root, 'details');
+      expect(details.classList.contains('flash'), name).toBe(true); // and it was the first jump: this one is a new arrival
+      t.run(FLASH_MS);
+      await destroyEnhancement(root);
+    }
+  });
+
+  it('it is spent once: the host\'s second jump to the opening\'s place is a new arrival even when the first was to the same place', async () => {
+    const { t, root, details } = await opening({ ended: true });
+    expect(await classChanges(details, () => goToHash(root, 'details'))).toBe(0); // the first: the repeat
+    expect(await classChanges(details, () => goToHash(root, 'details'))).toBeGreaterThanOrEqual(1); // the second: marked
+    expect(details.classList.contains('flash')).toBe(true);
+    t.run(FLASH_MS);
+  });
+
+  it('the reader\'s own scroll or input does not spend it (the library\'s own pin and relayout scroll the page too)', async () => {
+    const { s, root, details } = await opening({ ended: true });
+    s.y = 500;
+    window.dispatchEvent(new Event('scroll'));
+    document.dispatchEvent(new Event('wheel', { bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+    expect(await classChanges(details, () => goToHash(root, 'details'))).toBe(0);
+  });
+
+  it('CONTROL: no initialHash, and one that names nothing, leave no memory: the host\'s first jump is marked', async () => {
+    const s = stage();
+    const t = timers();
+    for (const options of [{ initialHash: 'nowhere' }, {}]) {
+      const root = mount();
+      await enhance(root, options);
+      const details = el(root, 'h3', 'details');
+      goToHash(root, 'details');
+      expect(details.classList.contains('flash'), JSON.stringify(options)).toBe(true);
+      t.run(FLASH_MS);
+      await destroyEnhancement(root);
+    }
+    expect(s.intoView.length).toBeGreaterThan(0);
+  });
+
+  // F6, a regression against 1.2.0: a host's goto restarted a flash that was on, whoever started it.
+  it('a goToHash restarts a flash that an in-frame goTo started, as it did in 1.2.0', async () => {
+    stage();
+    const t = timers();
+    const root = mount();
+    await enhance(root);
+    const details = el(root, 'h3', 'details');
+    ctxOf(root).nav.goTo(details, { focus: false });
+    expect(details.classList.contains('flash')).toBe(true);
+    const first = t.queue.find((q) => q.ms === FLASH_MS);
+    expect(await classChanges(details, () => goToHash(root, 'details'))).toBeGreaterThanOrEqual(2); // off, then on
+    expect(details.classList.contains('flash')).toBe(true);
+    expect(t.delays().filter((ms) => ms === FLASH_MS)).toHaveLength(1); // the first one's timer went
+    expect(t.queue.find((q) => q.ms === FLASH_MS)).not.toBe(first);
+  });
+
+  it('a goToHash restarts a flash that an earlier goToHash started (two host jumps to one place within FLASH_MS)', async () => {
+    stage();
+    const t = timers();
+    const root = mount();
+    await enhance(root);
+    const details = el(root, 'h3', 'details');
+    goToHash(root, 'details');
+    expect(await classChanges(details, () => goToHash(root, 'details'))).toBeGreaterThanOrEqual(2);
+    expect(t.delays().filter((ms) => ms === FLASH_MS)).toHaveLength(1);
+  });
+
+  it('a goToHash restarts the flash of the opening\'s place once the opening was spent by another jump (the flash that is on is not the opening\'s any more)', async () => {
+    const { root, details } = await opening();
+    ctxOf(root).nav.goTo(el(root, 'h2', '2-design'), { focus: false }); // spends it
+    expect(details.classList.contains('flash')).toBe(true); // the opening's mark is on
+    expect(await classChanges(details, () => goToHash(root, 'details'))).toBeGreaterThanOrEqual(2);
+  });
+});
+
+// The place rule for every heading level (nav.ts anchorSpot): a comment anchor under an h1 to an h6 belongs to that heading.
+describe('the place of a comment anchor under a heading of any level (wave 127, part 2 rule; fix round 1)', () => {
+  it('h1 to h6: the heading directly before the anchor is its place; a goTo and a goToHash act on it', async () => {
+    const s = stage();
+    const md = [1, 2, 3, 4, 5, 6].map((n) => `${'#'.repeat(n)} Level ${n}\n\n<!-- id:lv-${n} -->\n\nText ${n}.`).join('\n\n') + '\n';
+    const root = mount(md);
+    await enhance(root);
+    const { nav } = ctxOf(root);
+    const place = placeOf(nav);
+    for (const n of [1, 2, 3, 4, 5, 6]) {
+      const a = Array.from(root.querySelectorAll('span.doc-anchor')).find((x) => x.id === `lv-${n}`) as HTMLElement;
+      const h = a.previousElementSibling as HTMLElement;
+      expect(h.localName, `lv-${n}`).toBe(`h${n}`);
+      expect(place.spot(a), `lv-${n}`).toBe(h);
+    }
+    const a3 = Array.from(root.querySelectorAll('span.doc-anchor')).find((x) => x.id === 'lv-3') as HTMLElement;
+    const h3 = a3.previousElementSibling as HTMLElement;
+    s.intoView.length = 0;
+    goToHash(root, 'lv-3');
+    expect(s.intoView).toEqual([[h3, 'auto']]);
+    expect(h3.classList.contains('flash')).toBe(true);
+    expect(a3.classList.contains('flash')).toBe(false);
   });
 });
 
@@ -2403,5 +2600,51 @@ describe('focus back on a link the host took (wave 127, part 5; ccrc D-9278)', (
     taken(link);
     windowFocus();
     expect(document.activeElement).toBe(document.body);
+  });
+
+  // Fix round 1 (review 5701), F9: the guards of this part that no case reached.
+  it('a pointerdown on the remembered link itself forgets it (only a focusin on the link is exempt)', async () => {
+    const { link, focus } = await opened();
+    click(link, { detail: 0 });
+    taken(link);
+    link.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    windowFocus();
+    expect(document.activeElement).toBe(document.body);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('the two listeners are heard in the capture phase: a page handler that stops the event at its target, in the bubble phase, does not keep the link remembered', async () => {
+    for (const type of ['focusin', 'pointerdown']) {
+      const { root, link, focus } = await opened();
+      click(link, { detail: 0 });
+      taken(link);
+      const other = find(root, 'a[href="#2-design"]');
+      other.addEventListener(type, (e) => e.stopPropagation()); // the page's own, at the target, before the event could bubble up to the document
+      other.dispatchEvent(new Event(type, { bubbles: true }));
+      windowFocus();
+      expect(document.activeElement, type).toBe(document.body);
+      expect(focus, type).not.toHaveBeenCalled();
+      await destroyEnhancement(root);
+    }
+  });
+
+  it('a keyboard activation that reaches remember after the instance was asked to be destroyed remembers nothing and adds no listener to the document', async () => {
+    const { root, link, focus } = await opened();
+    const add = vi.spyOn(document, 'addEventListener');
+    // A stand-in: a click handler of the instance is never run once it is not live (journal.listen's operation refuses), so the
+    // destroy is asked for from the one read the handler makes just before it remembers (the active element); the teardown
+    // waits for the handler, as it does for any operation.
+    const active = vi.spyOn(document, 'activeElement', 'get').mockImplementation(() => {
+      void destroyEnhancement(root);
+      return link;
+    });
+    click(link, { detail: 0 });
+    expect(add.mock.calls.filter(([type]) => type === 'focusin' || type === 'pointerdown')).toEqual([]);
+    active.mockRestore();
+    await destroyEnhancement(root);
+    taken(link);
+    windowFocus();
+    expect(document.activeElement).toBe(document.body);
+    expect(focus).not.toHaveBeenCalled();
   });
 });

@@ -372,37 +372,44 @@ describeBrowsers((browser) => {
     }
   });
 
-  it('a goto to the same place 100 ms after the opening adds the class once, and it is gone FLASH_MS after it came', async () => {
-    const doc = await openDoc(DOC, {}, { browser, viewport: { width: 1280, height: 800 }, csp: 'strict', enhance: false });
-    try {
-      await doc.page.evaluate(script);
-      const r = await doc.page.evaluate(async () => {
-        const w = window as unknown as MarkWin;
-        const root = document.querySelector('main[data-harness-root]') as HTMLElement;
-        const h = document.getElementById('goal-20') as HTMLElement;
-        // every write of the class attribute, with the class as it was before it
-        const log: { t: number; before: string }[] = [];
-        new MutationObserver((records) => {
-          for (const rec of records) log.push({ t: performance.now(), before: rec.oldValue ?? '' });
-        }).observe(h, { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
-        await w.__mark.enhance(root, { initialHash: 'goal-20' });
-        await new Promise((res) => setTimeout(res, 100));
-        const accepted = w.__mark.runEnhancementCommand(root, 'goto', { id: 'goal-20' });
-        await new Promise((res) => setTimeout(res, 2600));
-        return { log, accepted };
-      });
-      record('goto at 100 ms', r);
-      expect(r.accepted).toBe(true);
-      // one write that adds the class and one that takes it off: a goto that restarted the flash would write it off and on again
-      expect(r.log.map((x) => x.before.includes('flash'))).toEqual([false, true]);
-      const [on, off] = r.log;
-      if (on === undefined || off === undefined) throw new Error('the class was not written twice');
-      expect(off.t - on.t).toBeGreaterThanOrEqual(1500); // the bounds catch a doubled span; the sequence above catches a restart
-      expect(off.t - on.t).toBeLessThanOrEqual(2600); // FLASH_MS (1900) from the one addition, not from the goto
-    } finally {
-      await doc.close();
-    }
-  });
+  // The goto comes early (100 ms: a restart at once) and late in the mark (1200 ms: a restart, or an opening's timer cancelled and
+  // armed again from the goto without a write of the class, ends the mark FLASH_MS after the goto, about 3100 ms after it came).
+  for (const at of [100, 1200]) {
+    it(`a goto to the same place ${String(at)} ms after the opening writes the class once on and once off, and the mark ends FLASH_MS after it came, not after the goto`, async () => {
+      const doc = await openDoc(DOC, {}, { browser, viewport: { width: 1280, height: 800 }, csp: 'strict', enhance: false });
+      try {
+        await doc.page.evaluate(script);
+        const r = await doc.page.evaluate(async (wait) => {
+          const w = window as unknown as MarkWin;
+          const root = document.querySelector('main[data-harness-root]') as HTMLElement;
+          const h = document.getElementById('goal-20') as HTMLElement;
+          // every write of the class attribute, with the class as it was before it
+          const log: { t: number; before: string }[] = [];
+          new MutationObserver((records) => {
+            for (const rec of records) log.push({ t: performance.now(), before: rec.oldValue ?? '' });
+          }).observe(h, { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+          await w.__mark.enhance(root, { initialHash: 'goal-20' });
+          await new Promise((res) => setTimeout(res, wait));
+          const accepted = w.__mark.runEnhancementCommand(root, 'goto', { id: 'goal-20' });
+          await new Promise((res) => setTimeout(res, 2600)); // past an end that came FLASH_MS after the goto, whenever it was sent
+          return { log, accepted };
+        }, at);
+        record(`goto at ${String(at)} ms`, r);
+        expect(r.accepted).toBe(true);
+        // one write that adds the class and one that takes it off: a goto that restarted the flash would write it off and on again
+        expect(r.log.map((x) => x.before.includes('flash'))).toEqual([false, true]);
+        const [on, off] = r.log;
+        if (on === undefined || off === undefined) throw new Error('the class was not written twice');
+        // Measured (3 runs each, goto at 100 and at 1200 ms): Chromium 1899.3 to 1899.7 ms, WebKit 1899 to 1900 ms. A timer armed
+        // again by the goto ends the mark about 3100 ms after it came (at 1200 ms), so the upper bound, 400 ms over the measure, is
+        // a long way under it; a timer fires no earlier than its delay, and the lower bound leaves 100 ms for the clocks' difference.
+        expect(off.t - on.t).toBeGreaterThanOrEqual(1800);
+        expect(off.t - on.t).toBeLessThanOrEqual(2300);
+      } finally {
+        await doc.close();
+      }
+    });
+  }
 });
 
 // ── the mark under reduced motion (wave 127, part 3)

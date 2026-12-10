@@ -36,11 +36,17 @@
 //                      below, whoever made it), back to that place; otherwise to `id` when it names something here
 //                      (`id`'s element revealed, then its place, brought to the top at once and flashed, but not focused, as the reference's popstate
 //                      did; an id that names nothing does nothing), or to the top for no id. It calls no onHash: the
-//                      host's history has moved already. One mark, never two in sequence: when the place's flash is still
-//                      on (its own timer, kept by this instance, has not fired: the landing at `initialHash` and any jump
-//                      that flashes start one; the flash of the changes stepper, a feature's own, is another and does not count) the
-//                      flash is not restarted, while the jump itself (reveal, pin, reach) runs as ever. goTo, an in-frame
-//                      link or `j` and `k`, restarts a flash that is on, as it always did. It holds the bar
+//                      host's history has moved already. One mark, never two in sequence: the landing at `initialHash`
+//                      marks its place and remembers it (`opened`), and the host's first jump, whatever it does, spends that
+//                      memory; if that jump is to the place the opening marked, it is the opening repeated (a host that asks
+//                      for a jump at the frame's ready, which can come long after the mark ended) and is not marked again,
+//                      with no condition on time, while the jump itself (reveal, pin, reach) runs as ever. Every other
+//                      jump that flashes starts the flash again, a flash that is on included, as it always did. goTo (an in-frame
+//                      link, `j` and `k`, the reader's own jumps) also spends the memory: a reader who went elsewhere and
+//                      a host that then jumps back is a new arrival. The reader's scroll or input does not spend it: the
+//                      library's own landing pin, relayout and keep scroll the page too, so such a rule could be spent by
+//                      the opening itself; without an in-frame jump the host's history has not moved, so a host jump to the
+//                      opening's place is the opening repeated; and every reader jump goes through goTo. It holds the bar
 //                      (position.holdBar) in both arms, the `from` restore and the `id` jump, unless `how.holdBar` is false
 //                      (wave 127): then it does not, and nothing else of the jump differs (reveal, pin, reach, flash and the
 //                      silence towards onHash are as above). The default, and any `how` but one whose `holdBar` is false, holds.
@@ -116,8 +122,8 @@
 //   barBottom()        the bottom of the bar in the viewport (0 without the bar, or with it hidden: `bar-hidden`).
 //   reach(el, smooth)  bring `el` to the top of the reading area, as goTo does (no pin, no flash, no focus).
 //   spot(el)           the place of `el` (above): what the landing at `initialHash` pin-reaches (it reveals `el`, then the place).
-//   flash(el)          the flash of a jump on `el` (the landing at `initialHash` marks its place with it, once; goTo and goToHash
-//                      use the same one, below).
+//   opening(el)        the landing at `initialHash` marks `el`, its place, with the flash of a jump (once; goTo and goToHash use the
+//                      same one, below) and remembers it for goToHash's first jump (above).
 // A `from` token is an anchor as JSON text: `{ "line", "offset", "y" }`. It is opaque to the host, and checked like a
 // stored position (checkAnchor) when it comes back: an object with `line` null, a data-line (`12` or `12-14`) or an
 // id of letters, digits, `_` and `-` (never a selector character) of at most TOKEN.line code units; `offset` and `y`
@@ -234,8 +240,12 @@ export interface Place {
   reach(el: Element, smooth: boolean): void;
   /** The place of `el` (see the header): its heading for a comment anchor under one, else as the header says; `el` itself for any other. */
   spot(el: Element): Element;
-  /** Mark `el` with the flash of a jump (the class `flash`, off after FLASH_MS; a mark that is on starts again). Takes no focus, tells no host. */
-  flash(el: Element): void;
+  /**
+   * The landing at `initialHash` marks `el`, its place, with the flash of a jump (the class `flash`, off after FLASH_MS) and
+   * remembers it: the host's first goToHash to this place is the opening repeated and marks nothing (see the header).
+   * Takes no focus, tells no host.
+   */
+  opening(el: Element): void;
 }
 
 /** Each instance's place, by its navigation. */
@@ -546,12 +556,13 @@ export function createNavigation(args: NavArgs): Navigation {
   // ── the flash
   /** The flashes of this instance that are on: the element's timer, which takes the class off at FLASH_MS (and leaves this map). */
   const flashes = new Map<Element, Cancel>();
-  /**
-   * Flash `el`: the class `flash`, taken off after FLASH_MS. A flash that is on starts again, unless `keep` (a jump the
-   * host asked for, goToHash, to a place that is already marked: one mark, never two in sequence).
-   */
-  const flash = (el: Element, keep = false): void => {
-    if (keep && flashes.has(el)) return;
+  /** The place the landing at `initialHash` marked, until a jump of the host's or an in-frame one spends it (see the header). */
+  let opened: Element | null = null;
+  journal.defer(() => {
+    opened = null; // releases the element; after a destroy goToHash does nothing anyway
+  });
+  /** Flash `el`: the class `flash`, taken off after FLASH_MS. A flash that is on starts again. */
+  const flash = (el: Element): void => {
     flashes.get(el)?.();
     journal.toggleClass(el, 'flash', false);
     void (el as HTMLElement).offsetWidth; // a style recalc between the two, so the animation starts again
@@ -580,6 +591,7 @@ export function createNavigation(args: NavArgs): Navigation {
 
   const goTo = (el: Element, how: GoToHow = {}): void => {
     if (!root.contains(el)) return;
+    opened = null; // an in-frame jump: the opening's memory is spent
     const push = how.push ?? true;
     const focus = how.focus ?? true;
     const id = idOf(el); // of `el` itself: what the host hears is the id as written, not the place's
@@ -601,6 +613,8 @@ export function createNavigation(args: NavArgs): Navigation {
   };
 
   const goToHash = (id: string | null, from: string | null, how?: { readonly holdBar?: boolean }): void => {
+    const first = opened; // the host's first jump, whatever it does, spends the opening's memory
+    opened = null;
     const hold = how?.holdBar !== false; // the host's jump holds the phone bar unless it says it does not
     const back = parseToken(from);
     if (back !== null) {
@@ -624,7 +638,7 @@ export function createNavigation(args: NavArgs): Navigation {
     if (!live()) return;
     if (hold) holdBar();
     jump(target, false);
-    flash(target, true); // not again while the landing's (or an earlier jump's) mark is still on
+    if (target !== first) flash(target); // the opening's place, jumped to first: the opening repeated, marked once already
   };
 
   // ── focus back on a link the host took
@@ -693,6 +707,10 @@ export function createNavigation(args: NavArgs): Navigation {
     barHeld: (): boolean => env.now() < heldUntil,
   });
   const nav: Nav = Object.freeze({ byId, idOf, goTo, goToHash });
-  (places ??= new WeakMap()).set(nav, Object.freeze({ anchor, restore, pin, barBottom, reach, spot, flash: (el: Element): void => flash(el) }));
+  const opening = (el: Element): void => {
+    flash(el);
+    opened = el;
+  };
+  (places ??= new WeakMap()).set(nav, Object.freeze({ anchor, restore, pin, barBottom, reach, spot, opening }));
   return Object.freeze({ nav, position });
 }
