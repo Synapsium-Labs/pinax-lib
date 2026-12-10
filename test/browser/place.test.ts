@@ -404,3 +404,294 @@ describeBrowsers((browser) => {
     }
   });
 });
+
+// ── the mark under reduced motion (wave 127, part 3)
+//
+// The flash is an animation, and the reduce block of the stylesheet switches every animation off, so the mark showed
+// nothing. Under `prefers-reduced-motion: reduce` it is a static tint for as long as the class `flash` is on: the flash's
+// own colour (`--accent-soft`) as the ground, and for a block the 8 px ring of the same colour; the cell form (ground
+// only) for a table row, a changed block and a deleted one. An animation beats every normal declaration but not an
+// `!important` one, so the grounds that are `!important` (a changed block, a changed row, a table's cells, and the
+// rest) must lose to it by weight: each kind is measured here, in every layout.
+
+const MD = [
+  '# Reduced motion',
+  '',
+  '**Spec** · 2026-10-20 · Status: Draft',
+  '',
+  '## Heading one',
+  '',
+  'Paragraph one of the document.',
+  '',
+  'Paragraph two, to be a changed block.',
+  '',
+  'Paragraph three, to be a deleted block.',
+  '',
+  'Paragraph four, a rule with a risk.',
+  '',
+  'Paragraph five, a rule that needs attention.',
+  '',
+  'Paragraph six, a callout that waits.',
+  '',
+  '- List item one',
+  '- List item two',
+  '',
+  '> [!WARNING]',
+  '> A warning.',
+  '',
+  '> [!CAUTION]',
+  '> A caution.',
+  '',
+  '```text',
+  'a block of code',
+  '```',
+  '',
+  '    bare plain code',
+  '',
+  'Interlude one.',
+  '',
+  '    bare changed code',
+  '',
+  'Interlude two.',
+  '',
+  '    bare deleted code',
+  '',
+  '| ID | What | Status |',
+  '|---|---|---|',
+  '| R1 | One | Agreed |',
+  '| R2 | Two, a changed row | Agreed |',
+  '| R3 | Three, a row that needs attention | Pending |',
+  '| R4 | Four, a row at risk | Pending |',
+  '',
+  '## Heading two',
+  '',
+  'Closing paragraph.',
+  '',
+].join('\n');
+
+/** What a case flashes: how to find it in the page, the classes a feature would have put on it, and what its flash draws. */
+const F = 'docreader-flash';
+const FC = 'docreader-flash-cell';
+const KINDS = [
+  { name: 'a heading', find: 'h2#heading-one', add: [], draws: 'ring', anim: F },
+  { name: 'a paragraph', find: 'p|Paragraph one', add: [], draws: 'ring', anim: F },
+  { name: 'a list item', find: ':scope > ul > li', add: [], draws: 'ring', anim: F },
+  { name: 'a GitHub warning', find: '.gh-warning', add: [], draws: 'ring', anim: F },
+  { name: 'a GitHub caution', find: '.gh-caution', add: [], draws: 'ring', anim: F },
+  { name: 'a rule at risk (p.rule.risk)', find: 'p|Paragraph four', add: ['rule', 'risk'], draws: 'ring', anim: F },
+  { name: 'a rule that needs attention (p.rule.attn)', find: 'p|Paragraph five', add: ['rule', 'attn'], draws: 'ring', anim: F },
+  { name: 'a callout that waits (.callout.waiting, its `!important` ground)', find: 'p|Paragraph six', add: ['callout', 'waiting'], draws: 'ring', anim: F },
+  { name: 'a changed block (.chg)', find: 'p|Paragraph two', add: ['chg'], draws: 'ground', anim: FC },
+  { name: 'a deleted block (.chg-del)', find: 'p|Paragraph three', add: ['chg-del'], draws: 'ground', anim: FC },
+  // a code block keeps its own ground (the appearance contract checks the code ink on the code ground and on no other):
+  // its mark is the ring alone. The fenced block's element is its `.codehilite` wrapper; nothing flashes the pre inside it.
+  { name: 'a bare indented code block (pre)', find: ':scope > pre|bare plain code', add: [], draws: 'ring-own', anim: F },
+  { name: 'a changed bare code block (pre.chg)', find: ':scope > pre|bare changed code', add: ['chg'], draws: 'ring-own', anim: FC },
+  { name: 'a deleted bare code block (pre.chg-del)', find: ':scope > pre|bare deleted code', add: ['chg-del'], draws: 'ring-own', anim: FC },
+  { name: 'a fenced code block (.codehilite)', find: '.codehilite', add: [], draws: 'ring-own', anim: F },
+  { name: 'a changed fenced code block (.codehilite.chg)', find: '.codehilite', add: ['chg'], draws: 'ring-own', anim: FC },
+  { name: 'a table (its `!important` box-shadow)', find: '.table-wrapper', add: [], draws: 'ring', anim: F },
+  { name: 'a table row', find: 'tbody tr:nth-child(1)', add: [], draws: 'cell', anim: FC },
+  { name: 'a changed table row (tr.chg)', find: 'tbody tr:nth-child(2)', add: ['chg'], draws: 'cell', anim: FC },
+  { name: 'a row that needs attention (tr.attn)', find: 'tbody tr:nth-child(3)', add: ['attn'], draws: 'cell', anim: FC },
+  { name: 'a row at risk (tr.risk)', find: 'tbody tr:nth-child(4)', add: ['risk'], draws: 'cell', anim: FC },
+] as const;
+
+interface Measured {
+  readonly kind: string;
+  /** The ground where the colour is read: the element, or its first cell for a row. */
+  readonly before: string;
+  readonly on: string;
+  readonly after: string;
+  readonly tint: string;
+  readonly shadowOn: string;
+  readonly shadowBefore: string;
+  /** A row: the row's own ground and shadow while the class is on (the tint is on its cells alone). */
+  readonly rowBg: string;
+  readonly rowShadow: string;
+  /** A code wrapper: the ground of the pre inside it, before and while the class is on. */
+  readonly innerBefore: string;
+  readonly innerOn: string;
+  /** The ground a moment before the animation ends (as if the clock ran on), where one runs. */
+  readonly late: string;
+  readonly animations: number;
+  /** The `animation-name` the cascade gives the element (a row: its first cell) while the class is on. */
+  readonly animationName: string;
+}
+
+/** For each kind: the ground before, while the class `flash` is on, and after it is taken off; the tint; the animations running. */
+function measureKinds(page: Page): Promise<Measured[]> {
+  return page.evaluate(
+    ({ kinds }) => {
+      const root = document.querySelector('main[data-harness-root]') as HTMLElement;
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;width:0;height:0;background-color:var(--accent-soft)';
+      root.append(probe);
+      const tint = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      const out: Measured[] = [];
+      for (const k of kinds) {
+        const [sel = '', text = ''] = k.find.split('|');
+        const el = Array.from(root.querySelectorAll(sel)).find((e) => (e.textContent ?? '').startsWith(text)) as HTMLElement | undefined;
+        if (el === undefined) throw new Error(`nothing for ${k.name}`);
+        const ground = k.draws === 'cell' ? (el.querySelector('td') as HTMLElement) : el;
+        el.classList.add(...k.add);
+        const before = getComputedStyle(ground).backgroundColor;
+        const shadowBefore = getComputedStyle(ground).boxShadow;
+        const inner = el.matches('.codehilite') ? (el.querySelector('pre') as HTMLElement) : null;
+        const innerBefore = inner === null ? '' : getComputedStyle(inner).backgroundColor;
+        el.classList.add('flash');
+        const on = getComputedStyle(ground).backgroundColor;
+        const shadowOn = getComputedStyle(ground).boxShadow;
+        const rowBg = k.draws === 'cell' ? getComputedStyle(el).backgroundColor : '';
+        const rowShadow = k.draws === 'cell' ? getComputedStyle(el).boxShadow : '';
+        const innerOn = inner === null ? '' : getComputedStyle(inner).backgroundColor;
+        const running = document.getAnimations().filter((a) => {
+          const target = (a.effect as KeyframeEffect | null)?.target ?? null;
+          return target !== null && (target === el || el.contains(target));
+        });
+        const animationName = getComputedStyle(ground).animationName;
+        for (const a of running) a.currentTime = 1799;
+        const late = getComputedStyle(ground).backgroundColor;
+        el.classList.remove('flash');
+        const after = getComputedStyle(ground).backgroundColor;
+        out.push({ kind: k.name, before, on, late, after, tint, shadowOn, shadowBefore, rowBg, rowShadow, innerBefore, innerOn, animations: running.length, animationName });
+      }
+      return out;
+    },
+    { kinds: KINDS.map((k) => ({ name: k.name, find: k.find, add: [...k.add], draws: k.draws })) },
+  );
+}
+
+describeBrowsers((browser) => {
+  for (const layout of ['default', 'classic', 'editorial', 'guided', 'review'] as const) {
+    it(`${layout} layout, reduced motion: the flash is a static tint of --accent-soft while the class is on, with no animation, and none after`, async () => {
+      const doc = await openDoc(MD, {}, { browser, viewport: { width: 1280, height: 900 }, csp: 'strict', layout });
+      try {
+        await doc.page.emulateMedia({ reducedMotion: 'reduce' });
+        const seen = await measureKinds(doc.page);
+        record(`${layout} reduce`, seen);
+        for (const m of seen) {
+          const kind = KINDS.find((k) => k.name === m.kind);
+          expect(m.animations, `${m.kind}: no animation runs`).toBe(0);
+          expect(m.animationName, `${m.kind}: no animation named`).toBe('none');
+          expect(m.after, `${m.kind}: its own ground again after`).toBe(m.before);
+          const ring = `${m.tint} 0px 0px 0px 8px`;
+          if (kind?.draws === 'ring-own') {
+            // a code block keeps its own ground (never the tint under the code ink); the mark is the ring, and a changed block keeps its bar
+            expect(m.on, `${m.kind}: its own ground`).toBe(m.before);
+            expect(m.shadowOn.startsWith(ring), `${m.kind}: the ring (${m.shadowOn})`).toBe(true);
+            if (m.shadowBefore !== 'none') expect(m.shadowOn, `${m.kind}: its own bar`).toBe(`${ring}, ${m.shadowBefore}`);
+            else expect(m.shadowOn, `${m.kind}: the ring alone`).toBe(ring);
+            expect(m.innerOn, `${m.kind}: the inner pre's ground`).toBe(m.innerBefore);
+            continue;
+          }
+          expect(m.on, `${m.kind}: the ground while the class is on`).toBe(m.tint);
+          expect(m.before, `${m.kind}: its own ground is not the tint`).not.toBe(m.tint);
+          if (kind?.draws === 'ring') expect(m.shadowOn, `${m.kind}: the ring`).toBe(ring);
+          if (kind?.draws === 'ground') expect(m.shadowOn, `${m.kind}: its own bar is left alone`).toBe(m.shadowBefore);
+          if (kind?.draws === 'cell') {
+            // one layer, on the cells: the row itself draws nothing (a tint on both would be twice as dark)
+            expect(m.rowBg, `${m.kind}: the row is transparent`).toBe('rgba(0, 0, 0, 0)');
+            expect(m.rowShadow, `${m.kind}: the row has no ring`).toBe('none');
+          }
+        }
+      } finally {
+        await doc.close();
+      }
+    });
+  }
+
+  it('review layout, reduced motion: an opened row of a compact table (its `!important` surface ground) shows the tint too', async () => {
+    const doc = await openDoc(MD, {}, { browser, viewport: { width: 1280, height: 900 }, csp: 'strict', layout: 'review' });
+    try {
+      await doc.page.emulateMedia({ reducedMotion: 'reduce' });
+      const m = await doc.page.evaluate(() => {
+        const root = document.querySelector('main[data-harness-root]') as HTMLElement;
+        const probe = document.createElement('div');
+        probe.style.cssText = 'position:absolute;width:0;height:0;background-color:var(--accent-soft)';
+        root.append(probe);
+        const tint = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        const wrap = root.querySelector('.table-wrapper') as HTMLElement;
+        wrap.classList.add('rv-compact');
+        const row = wrap.querySelector('tbody tr') as HTMLElement;
+        row.classList.add('rv-open');
+        const td = row.querySelector('td') as HTMLElement;
+        const before = getComputedStyle(td).backgroundColor;
+        row.classList.add('flash');
+        return { tint, before, on: getComputedStyle(td).backgroundColor };
+      });
+      record('review open row', m);
+      expect(m.before).not.toBe(m.tint);
+      expect(m.on).toBe(m.tint);
+    } finally {
+      await doc.close();
+    }
+  });
+
+  it('CONTROL: with no motion preference the flash is still an animation (docreader-flash on a block, the cell form on a row)', async () => {
+    const doc = await openDoc(MD, {}, { browser, viewport: { width: 1280, height: 900 }, csp: 'strict' });
+    try {
+      await doc.page.emulateMedia({ reducedMotion: 'no-preference' });
+      const seen = await measureKinds(doc.page);
+      record('no-preference', seen);
+      for (const m of seen) {
+        const kind = KINDS.find((k) => k.name === m.kind);
+        expect(m.animationName, `${m.kind}: the animation the cascade gives it`).toBe(kind?.anim);
+        expect(m.late, `${m.kind}: the animation's end is not the static tint`).not.toBe(m.tint);
+        expect(m.after, `${m.kind}: its own ground after`).toBe(m.before);
+      }
+    } finally {
+      await doc.close();
+    }
+  });
+
+  it('through the library\'s own path: under reduced motion a goto command to a heading shows the static tint, and it is gone after FLASH_MS', async () => {
+    const doc = await openDoc(DOC, {}, { browser, viewport: { width: 1280, height: 800 }, csp: 'strict', enhance: false });
+    try {
+      await doc.page.emulateMedia({ reducedMotion: 'reduce' });
+      await doc.page.evaluate(script);
+      const r = await doc.page.evaluate(async () => {
+        const w = window as unknown as MarkWin;
+        const root = document.querySelector('main[data-harness-root]') as HTMLElement;
+        await w.__mark.enhance(root);
+        const probe = document.createElement('div');
+        probe.style.cssText = 'position:absolute;width:0;height:0;background-color:var(--accent-soft)';
+        root.append(probe);
+        const tint = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        const h = document.getElementById('goal-20') as HTMLElement;
+        const before = getComputedStyle(h).backgroundColor;
+        const accepted = w.__mark.runEnhancementCommand(root, 'goto', { id: 'goal-20' });
+        const on = { cls: h.classList.contains('flash'), bg: getComputedStyle(h).backgroundColor, shadow: getComputedStyle(h).boxShadow, animations: h.getAnimations().length };
+        await new Promise((res) => setTimeout(res, 2600)); // FLASH_MS is 1900
+        const after = { cls: h.classList.contains('flash'), bg: getComputedStyle(h).backgroundColor, shadow: getComputedStyle(h).boxShadow };
+        return { tint, before, accepted, on, after };
+      });
+      record('goto under reduce', r);
+      expect(r.accepted).toBe(true);
+      expect(r.before).toBe('rgba(0, 0, 0, 0)');
+      expect(r.on.cls).toBe(true);
+      expect(r.on.bg).toBe(r.tint);
+      expect(r.on.shadow).toBe(`${r.tint} 0px 0px 0px 8px`);
+      expect(r.on.animations).toBe(0);
+      expect(r.after.cls).toBe(false);
+      expect(r.after.bg).toBe('rgba(0, 0, 0, 0)');
+      expect(r.after.shadow).toBe('none');
+    } finally {
+      await doc.close();
+    }
+  });
+
+  it('CONTROL: in print the static tint is not drawn (a page prints no mark)', async () => {
+    const doc = await openDoc(MD, {}, { browser, viewport: { width: 1280, height: 900 }, csp: 'strict' });
+    try {
+      await doc.page.emulateMedia({ media: 'print', reducedMotion: 'reduce' });
+      const seen = await measureKinds(doc.page);
+      for (const m of seen) expect(m.on, `${m.kind}: no tint in print`).not.toBe(m.tint);
+    } finally {
+      await doc.close();
+    }
+  });
+});

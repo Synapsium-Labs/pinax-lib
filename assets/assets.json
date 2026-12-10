@@ -124,8 +124,8 @@
     },
     {
       "path": "frame/reader.css",
-      "sha256": "45da4ba136aa636f1792bdfd90839a249eb279bad74541456e758a8e9c6869e2",
-      "bytes": 573756,
+      "sha256": "53bd998611c1c4ea42fd49ea4872eecfc68f279654a1fc6549b53e8234918336",
+      "bytes": 575938,
       "kind": "style"
     },
     {
@@ -177,8 +177,8 @@
     },
     {
       "path": "reader.css",
-      "sha256": "40ce3bb6e8fe450b762398df56a082432628e40d8809c948bf8b50b7243bfe56",
-      "bytes": 160254,
+      "sha256": "d5018cde51925e7678c5c4baa1642a9f6ff6c1cf7e59862b08b1814c346c6465",
+      "bytes": 162436,
       "kind": "style"
     }
   ]

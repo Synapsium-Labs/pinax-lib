@@ -7,7 +7,7 @@ export const FRAME_MANIFEST = {
   guard: { path: "frame/guard.js", sha256: "ff3c25da5703bc06d40ca0412b2e760c619a73a4153306f4d0f3b662bda65c4d", bytes: 3643, chars: 3643, csp: "'sha256-/zwl2lcDvAbUDKBBKy52DGGac6QVMwb00PO2Yr2mXE0='", layout: null },
   bootstrap: { path: "frame/bootstrap.js", sha256: "d0ab0f7e312251e25005b7c090dbb8129a971c0755d456cf35f82fe450d26c63", bytes: 32681, chars: 32681, csp: "'sha256-0KsPfjEiUeJQBbfAkNu4EpqXHAdV1FbPNfgv5FDSbGM='", layout: null },
   enhance: { path: "frame/enhance.js", sha256: "b6f2c7d1340d3fccb55e3b9c7c9cc08c67c6cec92f02d2acd6c50f1e0f4daba0", bytes: 234192, chars: 234174, csp: "'sha256-tvLH0TQNP8y1XjucfJzAjGfGzskvAtKs1sUPHg9Nq6A='", layout: "default" },
-  css: { path: "frame/reader.css", sha256: "45da4ba136aa636f1792bdfd90839a249eb279bad74541456e758a8e9c6869e2", bytes: 573756, chars: 571476, csp: null, layout: null },
+  css: { path: "frame/reader.css", sha256: "53bd998611c1c4ea42fd49ea4872eecfc68f279654a1fc6549b53e8234918336", bytes: 575938, chars: 573658, csp: null, layout: null },
   mermaid: { path: "mermaid/mermaid.frame.js", sha256: "7585b2055ba386b9acff71b9c8a0c40b36dec79c2106a4aa56048c8fe59832c3", bytes: 3747084, chars: 3746940, csp: "'sha256-dYWyBVujhrms/3G5yKDECzbex5whBqSqVgSMj+WYMsM='", layout: null },
   enhanceClassic: { path: "frame/enhance-classic.js", sha256: "c31741534e8ac5c23c42cf0303c5573b004260c5623df1db135d08ff3bbb4e08", bytes: 150822, chars: 150813, csp: "'sha256-wxdBU06KxcI8Qs8DA8VXOwBCYMViPfHbE10I/zu7Tgg='", layout: "classic" },
   cssClassic: { path: "frame/layout-classic.css", sha256: "90de780c9e0f98fea4bb916357b1ce74a962e577027e1cb88f28e0470b7ea23c", bytes: 4205, chars: 4205, csp: null, layout: "classic" },

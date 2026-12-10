@@ -387,6 +387,45 @@ describe('reader stylesheet: what the host page may not change', () => {
   });
 });
 
+describe('reader stylesheet: the flash under reduced motion (wave 127)', () => {
+  const css = readFileSync(CSS_PATH, 'utf8');
+  const rules = parseCss(css).filter((n): n is Rule => n.kind === 'rule');
+  const STATIC = '@media screen and (prefers-reduced-motion: reduce)';
+  const mine = rules.filter((r) => r.within.length === 1 && r.within[0] === STATIC);
+
+  it('holds the flash as a static tint: five rules, the flash\'s own colour, `!important`, and no colour, property or motion of their own', () => {
+    expect(mine.map((r) => r.selectors.map((s) => s.replace(/^(\[data-docreader-root\])+:not\(i\) /, '')))).toEqual([
+      ['.flash:not(.chg):not(.chg-del):not(tr):not(pre):not(.codehilite)'],
+      [':is(.chg, .chg-del).flash:not(tr):not(pre):not(.codehilite)'],
+      ['tr.flash > td'],
+      [':is(pre, .codehilite).flash:not(.chg)'],
+      [':is(pre, .codehilite).chg.flash'],
+    ]);
+    const body = (r: Rule | undefined): string[] => declarationsOf(r?.body ?? '');
+    // a block's: the ground and the 8px ring of the animation's first frame, nothing else; a row, a box or a block with the cell form's: the
+    // ground only, and on the cells of a row (the row's own box draws nothing, so the tint is one layer)
+    expect(body(mine[0])).toEqual(['background-color: var(--accent-soft) !important', 'box-shadow: 0 0 0 8px var(--accent-soft) !important']);
+    expect(body(mine[1])).toEqual(['background-color: var(--accent-soft) !important']);
+    expect(body(mine[2])).toEqual(['background-color: var(--accent-soft) !important']);
+    // a code block keeps its own ground (the code ink is held to it alone): the ring only, and a changed block's bar after it
+    expect(body(mine[3])).toEqual(['box-shadow: 0 0 0 8px var(--accent-soft) !important']);
+    expect(body(mine[4])).toEqual(['box-shadow: 0 0 0 8px var(--accent-soft), calc(var(--chg-x) * -1) 0 0 var(--chg-bg), calc(var(--chg-x) * -1 - 3px) 0 0 var(--chg) !important']);
+    for (const r of mine.slice(3)) expect(r.body).not.toMatch(/background/);
+    expect(mine.map((r) => r.body).join('')).not.toMatch(/--[\w-]+\s*:|animation|transition|transform/);
+  });
+
+  it('is as heavy as it needs to be: the root attribute repeated three times, five for a cell (the review layout\'s opened row outweighs three)', () => {
+    const roots = (s: string): number => (s.match(/\[data-docreader-root\]/g) ?? []).length;
+    expect(mine.map((r) => roots(r.selectors[0] ?? ''))).toEqual([3, 3, 5, 3, 3]);
+  });
+
+  it('the animation it holds is the one in the keyframes: the same colour at its first frame', () => {
+    const frames = /@keyframes docreader-flash \{ 0% \{ background-color: var\(--accent-soft\); box-shadow: 0 0 0 8px var\(--accent-soft\); \}/;
+    expect(css).toMatch(frames);
+    expect(css).toMatch(/@keyframes docreader-flash-cell \{ 0% \{ background-color: var\(--accent-soft\); \}/);
+  });
+});
+
 describe('reader stylesheet: fonts', () => {
   const css = readFileSync(CSS_PATH, 'utf8');
   const faces = parseCss(css).filter((n): n is AtRule => n.kind === 'at' && n.name === '@font-face');

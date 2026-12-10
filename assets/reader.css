@@ -946,6 +946,22 @@
   [data-docreader-root] *::before,
   [data-docreader-root] *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+/* The flash under reduced motion: the animation above is off, so the mark is its first frame held for as long as the class
+   `flash` is on (the library takes it off after FLASH_MS): the flash's own colour and nothing new. A block gets the ground and
+   the 8px ring of the animation. A table row's cells, a changed block and a deleted one get the ground only, as their cell-form
+   animation does, and a row's own box draws nothing, so the tint is one layer. A code block (a bare `pre`, or the `.codehilite`
+   wrapper of a fenced one) keeps its own ground, because the code ink is held to that ground and to no other: its mark is the
+   ring alone, with a changed block's bar kept. The strip of a changed block's bar that leads in to its box stays its own rose.
+   An animation loses to an `!important` ground, so a static tint needs the weight to win over each of them (a changed block's,
+   a changed or flagged row's, a table's cells', the opened row of the review layout's compact table): `!important`, and the
+   root attribute repeated. Screen only: what a page prints is not a mark. */
+@media screen and (prefers-reduced-motion: reduce) {
+  [data-docreader-root][data-docreader-root][data-docreader-root]:not(i) .flash:not(.chg):not(.chg-del):not(tr):not(pre):not(.codehilite) { background-color: var(--accent-soft) !important; box-shadow: 0 0 0 8px var(--accent-soft) !important; }
+  [data-docreader-root][data-docreader-root][data-docreader-root]:not(i) :is(.chg, .chg-del).flash:not(tr):not(pre):not(.codehilite) { background-color: var(--accent-soft) !important; }
+  [data-docreader-root][data-docreader-root][data-docreader-root][data-docreader-root][data-docreader-root]:not(i) tr.flash > td { background-color: var(--accent-soft) !important; }
+  [data-docreader-root][data-docreader-root][data-docreader-root]:not(i) :is(pre, .codehilite).flash:not(.chg) { box-shadow: 0 0 0 8px var(--accent-soft) !important; }
+  [data-docreader-root][data-docreader-root][data-docreader-root]:not(i) :is(pre, .codehilite).chg.flash { box-shadow: 0 0 0 8px var(--accent-soft), calc(var(--chg-x) * -1) 0 0 var(--chg-bg), calc(var(--chg-x) * -1 - 3px) 0 0 var(--chg) !important; }
+}
 /* ─── dialogs: quick jump and the keys sheet ─────────────────────────────── */
 [data-docreader-root][data-docreader-root][data-docreader-root] .jump,
 [data-docreader-root][data-docreader-root][data-docreader-root] .keys { position: fixed; inset: 0; z-index: 2100; background: rgba(20, 18, 15, .32); display: none; font-family: var(--sans); }
