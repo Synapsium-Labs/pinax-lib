@@ -541,6 +541,14 @@ export interface LibMountSpec {
   readonly callbacks?: readonly LibCallback[];
   /** What the changes adapter answers; default null. */
   readonly changesReply?: unknown;
+  /**
+   * A host's sheet in miniature (wave 127, part 5): the onLink adapter (given with the `onLink` callback) also opens a modal
+   * `<dialog id="sheet">` holding one button, `#sheet-cancel`, which has focus; that button closes the dialog and gives focus
+   * back to the frame (`iframe.focus()`), as a host's Cancel does.
+   */
+  readonly sheet?: boolean;
+  /** With `sheet`: open it non-modally (`dialog.show()`), so the frame is not inert while it is up (the reader can move focus inside the frame). */
+  readonly sheetModeless?: boolean;
 }
 
 /** One thing a library mount's adapters saw. */
@@ -638,6 +646,8 @@ function libMain(): void {
       changesReply?: unknown;
       features?: unknown;
       appearance?: unknown;
+      sheet?: boolean;
+      sheetModeless?: boolean;
     }): void {
       const log =
         (kind: string) =>
@@ -686,6 +696,24 @@ function libMain(): void {
       if (spec.features !== undefined) adapters['features'] = spec.features;
       if (spec.appearance !== undefined) adapters['appearance'] = spec.appearance;
       if (callbacks.includes('onLink')) adapters['onLink'] = log('onLink');
+      if (callbacks.includes('onLink') && spec.sheet === true) {
+        const sheet = document.createElement('dialog');
+        sheet.id = 'sheet';
+        const cancel = document.createElement('button');
+        cancel.id = 'sheet-cancel';
+        cancel.textContent = 'Cancel';
+        cancel.addEventListener('click', () => {
+          sheet.close();
+          container.querySelector('iframe')?.focus();
+        });
+        sheet.append(cancel);
+        document.body.append(sheet);
+        adapters['onLink'] = (href: unknown): void => {
+          log('onLink')(href);
+          if (spec.sheetModeless === true) sheet.show();
+          else sheet.showModal();
+        };
+      }
       if (callbacks.includes('onHash')) adapters['onHash'] = log('onHash');
       if (callbacks.includes('onProgress')) adapters['onProgress'] = log('onProgress');
       if (callbacks.includes('onReader')) adapters['onReader'] = log('onReader');

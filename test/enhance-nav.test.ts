@@ -2174,3 +2174,234 @@ describe('a mark at the opening hash (wave 127, part 1)', () => {
     expect(await classChanges(details, () => goToHash(root, 'details'))).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe('focus back on a link the host took (wave 127, part 5; ccrc D-9278)', () => {
+  /** The window's focus, as the engine fires it when a frame gets it back (a host's iframe.focus()). */
+  const windowFocus = (): void => {
+    window.dispatchEvent(new Event('focus'));
+  };
+
+  /**
+   * A reader whose host takes links, the link `href` focused as a keyboard reader has it, and the link's focus spied.
+   * Activated by `activate` (default: Enter's click, detail 0); then what the engine does when a sheet opens: the
+   * link loses focus (the active element is the body again).
+   */
+  async function opened(href = 'other.md', options: { onLink?: boolean } = {}) {
+    stage();
+    const onLink = vi.fn();
+    const root = mount();
+    await enhance(root, options.onLink === false ? {} : { onLink });
+    const link = find(root, `a[href="${href}"]`);
+    link.focus();
+    const focus = vi.spyOn(link, 'focus');
+    return { root, link, focus, onLink };
+  }
+
+  /** The sheet opens: the engine takes the frame's focus off the link. */
+  const taken = (link: HTMLElement): void => {
+    link.blur();
+    expect(document.activeElement).toBe(document.body);
+  };
+
+  it('a keyboard activation the host takes: at the window\'s next focus the link is the active element again, focused without scrolling', async () => {
+    const { link, focus, onLink } = await opened();
+    expect(click(link, { detail: 0 })).toBe(true);
+    expect(onLink.mock.calls).toEqual([['other.md', { newTab: false }]]);
+    taken(link);
+    windowFocus();
+    expect(document.activeElement).toBe(link);
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+  });
+
+  it('it holds for a link the host takes that is not in this document (an outside address), and for a hash link this root cannot resolve', async () => {
+    const out = await opened('#nowhere');
+    click(out.link, { detail: 0 });
+    taken(out.link);
+    windowFocus();
+    expect(document.activeElement).toBe(out.link);
+  });
+
+  it('CONTROL: a pointer activation (detail 1) is not remembered: the active element stays the body', async () => {
+    const { link, focus, onLink } = await opened();
+    click(link, { detail: 1 });
+    expect(onLink).toHaveBeenCalledTimes(1);
+    taken(link);
+    windowFocus();
+    expect(document.activeElement).toBe(document.body);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: a keyboard activation of a link that did not hold focus is not remembered', async () => {
+    const { root, link, focus } = await opened();
+    link.blur(); // a click event with detail 0 from a script, the link not the active element
+    click(link, { detail: 0 });
+    windowFocus();
+    expect(document.activeElement).toBe(document.body);
+    expect(focus).not.toHaveBeenCalled();
+    expect(root.isConnected).toBe(true);
+  });
+
+  it('CONTROL: a focusin on another element in between forgets it', async () => {
+    const { root, link, focus } = await opened();
+    click(link, { detail: 0 });
+    taken(link);
+    const other = find(root, 'a[href="#2-design"]');
+    other.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    windowFocus();
+    expect(document.activeElement).toBe(document.body);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('a focusin on the link itself does not forget it', async () => {
+    const { link, focus } = await opened();
+    click(link, { detail: 0 });
+    taken(link);
+    link.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    windowFocus();
+    expect(document.activeElement).toBe(link);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it('CONTROL: a pointerdown anywhere in the document in between forgets it', async () => {
+    const { link, focus } = await opened();
+    click(link, { detail: 0 });
+    taken(link);
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    windowFocus();
+    expect(document.activeElement).toBe(document.body);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: a link that has left the root is not focused', async () => {
+    const { link, focus } = await opened();
+    click(link, { detail: 0 });
+    taken(link);
+    link.remove();
+    windowFocus();
+    expect(document.activeElement).toBe(document.body);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: focus the reader moved (the active element is not the body at the window\'s focus) is left where it is; none at all counts as the body', async () => {
+    const { root, link, focus } = await opened();
+    click(link, { detail: 0 });
+    taken(link);
+    // The active element at the window's focus, with no focusin of the capture listener in between (a stand-in: the guard under test is the one that reads it).
+    const elsewhere = find(root, 'a[href="#2-design"]');
+    const active = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(elsewhere);
+    windowFocus();
+    expect(focus).not.toHaveBeenCalled();
+    active.mockReturnValue(null);
+    windowFocus(); // spent by the first
+    expect(focus).not.toHaveBeenCalled();
+    active.mockRestore();
+    const again = await opened('#nowhere');
+    click(again.link, { detail: 0 });
+    taken(again.link);
+    vi.spyOn(document, 'activeElement', 'get').mockReturnValue(null);
+    windowFocus();
+    expect(again.focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it('it is one-shot: the first window focus spends it, whatever it did; a second one does nothing', async () => {
+    const { link, focus } = await opened();
+    click(link, { detail: 0 });
+    taken(link);
+    windowFocus();
+    expect(document.activeElement).toBe(link);
+    link.blur();
+    windowFocus();
+    expect(document.activeElement).toBe(document.body);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it('a window focus while the link still holds focus spends it too: no later focus puts it back', async () => {
+    const { link, focus } = await opened();
+    click(link, { detail: 0 });
+    windowFocus(); // the link has focus still: nothing to do, and the memory is gone
+    expect(focus).not.toHaveBeenCalled();
+    taken(link);
+    windowFocus();
+    expect(document.activeElement).toBe(document.body);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: a hash link goTo takes is not remembered (the reader focuses its target itself)', async () => {
+    const { root, link, focus, onLink } = await opened('#2-design');
+    click(link, { detail: 0 });
+    expect(onLink).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(el(root, 'h2', '2-design')); // goTo's own focus
+    document.body.focus();
+    (document.activeElement as HTMLElement | null)?.blur();
+    windowFocus();
+    expect(document.activeElement).toBe(document.body);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: without onLink the browser follows the link: nothing is remembered', async () => {
+    const { link, focus } = await opened('other.md', { onLink: false });
+    expect(click(link, { detail: 0 })).toBe(false);
+    taken(link);
+    windowFocus();
+    expect(document.activeElement).toBe(document.body);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('a click whose default is already prevented (a feature\'s own) is left alone', async () => {
+    const { root, link, focus, onLink } = await opened();
+    root.addEventListener('click', (e) => e.preventDefault(), { capture: true });
+    click(link, { detail: 0 });
+    expect(onLink).not.toHaveBeenCalled();
+    taken(link);
+    windowFocus();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('a second keyboard activation replaces the first: only the latest link is focused', async () => {
+    const { root, link, focus } = await opened();
+    const removed = vi.spyOn(window, 'removeEventListener');
+    const focusRemoved = (): number => removed.mock.calls.filter(([t]) => t === 'focus').length;
+    click(link, { detail: 0 });
+    const second = find(root, 'a[href="#nowhere"]');
+    const secondFocus = vi.spyOn(second, 'focus');
+    const before = focusRemoved();
+    // The second link held focus at its activation (a stand-in: a real focus() would be a focusin, which forgets the first itself).
+    const active = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(second);
+    click(second, { detail: 0 });
+    active.mockRestore();
+    expect(focusRemoved() - before).toBe(1); // the first one's window subscription went when the second was remembered
+    link.blur();
+    windowFocus();
+    expect(document.activeElement).toBe(second);
+    expect(secondFocus).toHaveBeenCalledTimes(1);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('adds listeners to the document only while a link is remembered, and removes those very listeners at the window focus and at destroy', async () => {
+    const { root, link } = await opened();
+    const add = vi.spyOn(document, 'addEventListener');
+    const remove = vi.spyOn(document, 'removeEventListener');
+    /** The listeners of the two types added (or removed) so far, by type. */
+    const heard = (spy: typeof add, type: string): unknown[] => spy.mock.calls.filter(([t]) => t === type).map(([, fn]) => fn);
+    click(link, { detail: 1 });
+    expect(heard(add, 'focusin')).toEqual([]); // a pointer activation adds none
+    link.focus();
+    click(link, { detail: 0 });
+    const [focusin] = heard(add, 'focusin');
+    expect(heard(add, 'focusin')).toHaveLength(1);
+    expect(heard(add, 'pointerdown')).toContain(focusin); // the same listener for both
+    taken(link);
+    windowFocus();
+    expect(heard(remove, 'focusin')).toEqual([focusin]);
+    expect(heard(remove, 'pointerdown')).toContain(focusin);
+    link.focus();
+    click(link, { detail: 0 }); // remembered again
+    const second = heard(add, 'focusin')[1];
+    expect(heard(add, 'focusin')).toHaveLength(2);
+    await destroyEnhancement(root);
+    expect(heard(remove, 'focusin')).toEqual([focusin, second]); // destroy removed the second one
+    taken(link);
+    windowFocus();
+    expect(document.activeElement).toBe(document.body);
+  });
+});

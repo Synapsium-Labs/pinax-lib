@@ -50,7 +50,21 @@
 //                      - any other link (another document, an outside address, a hash link clicked with a modifier, and
 //                        a hash link this root cannot resolve), when the host gave onLink (`host.present`): the default
 //                        is prevented and the host gets the href as written, and newTab true for a click with Ctrl,
-//                        Cmd or Shift; without onLink the browser follows it, as the reference left it.
+//                        Cmd or Shift; without onLink the browser follows it, as the reference left it. A link handed to
+//                        onLink by a keyboard activation (the click's detail 0) while it held focus is remembered, once
+//                        (wave 127, part 5; ccrc D-9278: a host that raises a sheet from onLink makes the engine take the
+//                        frame's focus off the link, and its give-back to the frame leaves the body active): at the window's next
+//                        focus (env.onFocus) the link is focused again, `preventScroll: true`, when it is still in the root
+//                        and the document's active element is then the body or none. A focusin on any other element, or a
+//                        pointerdown anywhere in the document, forgets it (two capture listeners on the document, there only while
+//                        a link is remembered, as the pin's are); the first window focus spends it, whatever it finds, and
+//                        destroy forgets it. A pointer activation, a hash link goTo takes, a link with no onLink and a click
+//                        whose default was already prevented remember nothing: a link whose click a feature handles itself (the
+//                        editorial byline's item links, which call onLink from their own listener and prevent the default
+//                        first) is not remembered either. Any window focus spends the memory, so a host that never gives focus
+//                        back but later focuses the frame (a command, or the reader tabbing in) briefly puts focus on the link
+//                        before its own focus move (measured in Chromium: the window's focus comes before the focusin of an
+//                        element focused in the frame, so the link shows for an instant and the other element then holds focus).
 //                      A click whose default is already prevented (a feature's own handler on the link, which runs
 //                      first) is left alone, so a feature closes its own overlay or routes its own links there.
 //
@@ -613,6 +627,46 @@ export function createNavigation(args: NavArgs): Navigation {
     flash(target, true); // not again while the landing's (or an earlier jump's) mark is still on
   };
 
+  // ── focus back on a link the host took
+  /** The link a keyboard activation handed to the host, until focus comes back to the window or something takes focus. */
+  let held: Element | null = null;
+  /** What ends the memory: its two document listeners and the window's focus subscription. */
+  const heldEnds: Cancel[] = [];
+  const forget = (): void => {
+    held = null;
+    for (const end of heldEnds.splice(0)) end();
+  };
+  journal.defer(forget);
+  /** Anything that takes focus or the pointer in the document forgets the link (a focusin on the link itself does not). */
+  const onTook = (event: Event): void => {
+    if (event.type === 'focusin' && event.target === held) return;
+    operate(forget);
+  };
+  /**
+   * Remember `a`, which held focus when a keyboard activation went to the host's onLink. The two listeners are on the document
+   * (capture, before any handler of the page) only while a link is remembered, as the pin's are: an instance with none adds
+   * nothing there. The window's next focus spends it, once: the link is focused again, without scrolling, when it is still in the
+   * root and the document's active element is the body (or none; read by its name: the walls leave the page's body to the host), as a host's give-back to the frame leaves it after the sheet
+   * the host raised took the focus off the link.
+   */
+  const remember = (a: Element): void => {
+    forget();
+    if (!live()) return;
+    held = a;
+    for (const type of ['focusin', 'pointerdown']) doc.addEventListener(type, onTook, { capture: true, passive: true });
+    heldEnds.push(() => {
+      for (const type of ['focusin', 'pointerdown']) doc.removeEventListener(type, onTook, { capture: true });
+    });
+    heldEnds.push(
+      env.onFocus(() => {
+        const link = held;
+        forget(); // spent by the first window focus, whatever it finds
+        const at = doc.activeElement;
+        if (link !== null && root.contains(link) && (at === null || at.localName === 'body')) (link as HTMLElement).focus({ preventScroll: true });
+      }),
+    );
+  };
+
   journal.listen(root, 'click', (event) => {
     const e = event as MouseEvent;
     if (e.defaultPrevented || e.button !== 0) return;
@@ -629,6 +683,7 @@ export function createNavigation(args: NavArgs): Navigation {
     }
     if (!host.present.has('onLink')) return;
     e.preventDefault();
+    if (e.detail === 0 && doc.activeElement === a) remember(a); // a keyboard activation of the link that held focus
     host.onLink(href, { newTab: e.ctrlKey || e.metaKey || e.shiftKey });
   });
 
