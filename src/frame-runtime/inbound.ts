@@ -19,10 +19,14 @@
 //                   settled, it is the first) is the bootstrap's own check; this file judges the shape only (C107).
 //   command         `name`, a string that is one of COMMAND_OPS; any other name, a non-string or another key is ignored
 //                   (batch 1.1, C108). Whether the reader has that tool is the reader's own answer. `goto` alone carries
-//                   `id` (required, the fragment grammar) and `from` (optional, a string of at most ANCHOR_LIMITS.from UTF-16
-//                   code units, counted by length): the shape only, and the token's own grammar is the reader's (the
-//                   bootstrap does not bundle it). Every other name, `close-overlay` and `print-figures` included, is
-//                   exactly `name`: an `id` or a `from` on it is ignored (the parity wire).
+//                   `id` (required, the fragment grammar), `from` (optional, a string of at most ANCHOR_LIMITS.from UTF-16
+//                   code units, counted by length) and `hold` (optional, wave 127: its one value is the string 'false', which
+//                   asks that the jump not hold the phone bar; any other value, the boolean false included, ignores the whole
+//                   message): the shape only, and the token's own grammar is the reader's (the bootstrap does not bundle it).
+//                   Every other name, `close-overlay` and `print-figures` included, is exactly `name`: an `id`, a `from` or a
+//                   `hold` on it is ignored (the parity wire). A frame built before `hold` refuses a goto that carries it
+//                   (`keys`: a key outside its set), so nothing happens there; a host that never sends it gets
+//                   today's behaviour.
 //   reading         exactly `mode`, a string that is one of READING_MODES; an unknown mode, a non-string or another key is ignored
 //                   (reader mode, LX6.1): no state change and no error. Whether the reader has a reader mode is its own answer.
 //   appearance      exactly `v` (the number 1) and `appearance`, a plain object (prototype Object.prototype or null) whose
@@ -97,9 +101,17 @@ export function parseParentMessage(data: unknown): ParentToFrame | null {
     if (name !== 'goto') return m.size === 2 ? { t: 'command', name: name as Exclude<CommandOp, 'goto'> } : null;
     const id = m.get('id');
     if (!isFragmentId(id)) return null;
-    if (!m.has('from')) return { t: 'command', name: 'goto', id };
-    const from = m.get('from');
-    return typeof from === 'string' && from.length <= ANCHOR_LIMITS.from ? { t: 'command', name: 'goto', id, from } : null;
+    const out: Extract<ParentToFrame, { t: 'command'; name: 'goto' }> = { t: 'command', name: 'goto', id };
+    if (m.has('from')) {
+      const from = m.get('from');
+      if (typeof from !== 'string' || from.length > ANCHOR_LIMITS.from) return null;
+      out.from = from;
+    }
+    if (m.has('hold')) {
+      if (m.get('hold') !== 'false') return null;
+      out.hold = 'false';
+    }
+    return out;
   }
   if (op === 'mermaid') {
     const hasText = m.has('text');

@@ -514,7 +514,7 @@ export async function openFrameHost(browser: Browser, how: InitHow = {}, served:
 // ───────── the library page: `./host` as the parent (Task 10) ─────────
 
 /** The callbacks a library mount gives, each recorded. */
-export type LibCallback = 'onLink' | 'onHash' | 'copy' | 'changes' | 'openVersion' | 'onProgress' | 'onPrintFigure' | 'onReader';
+export type LibCallback = 'onLink' | 'onHash' | 'copy' | 'changes' | 'openVersion' | 'onProgress' | 'onPrintFigure' | 'onReader' | 'onPlace';
 
 /** One library mount: the document, the assets and the adapters, as plain data the page turns into adapters. */
 export interface LibMountSpec {
@@ -575,6 +575,7 @@ interface LibApi {
   command(name: string): void;
   setReading(mode: string): void;
   printFigures(): void;
+  goto(id: string, from?: string, how?: { holdBar?: boolean }): void;
   destroy(): void;
   releaseLoader(): void;
   record(): LibRecord;
@@ -582,7 +583,7 @@ interface LibApi {
 
 declare global {
   interface Window {
-    __docHostLib?: { readonly mountDocFrame: (el: HTMLElement, o: { document: unknown; adapters: unknown }) => { update(d: unknown): void; setPrefs(p: unknown): void; command(name: string): void; setReading(mode: string): void; printFigures(): void; destroy(): void } };
+    __docHostLib?: { readonly mountDocFrame: (el: HTMLElement, o: { document: unknown; adapters: unknown }) => { update(d: unknown): void; setPrefs(p: unknown): void; command(name: string): void; setReading(mode: string): void; printFigures(): void; goto(id: string, from?: string, how?: { holdBar?: boolean }): void; destroy(): void } };
     __libHost?: LibApi;
   }
 }
@@ -618,7 +619,7 @@ function libMain(): void {
     },
     true,
   );
-  let frame: { update(d: unknown): void; setPrefs(p: unknown): void; command(name: string): void; setReading(mode: string): void; printFigures(): void; destroy(): void } | null = null;
+  let frame: { update(d: unknown): void; setPrefs(p: unknown): void; command(name: string): void; setReading(mode: string): void; printFigures(): void; goto(id: string, from?: string, how?: { holdBar?: boolean }): void; destroy(): void } | null = null;
   let release: () => void = () => undefined;
   const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v ?? null)) as unknown;
   const api = {
@@ -688,6 +689,7 @@ function libMain(): void {
       if (callbacks.includes('onHash')) adapters['onHash'] = log('onHash');
       if (callbacks.includes('onProgress')) adapters['onProgress'] = log('onProgress');
       if (callbacks.includes('onReader')) adapters['onReader'] = log('onReader');
+      if (callbacks.includes('onPlace')) adapters['onPlace'] = log('onPlace');
       if (callbacks.includes('onPrintFigure')) adapters['onPrintFigure'] = (f: { i: number; n: number; png: string }) => log('onPrintFigure')({ i: f.i, n: f.n, png: f.png });
       if (callbacks.includes('copy')) adapters['copy'] = (text: string, check: unknown) => log('copy')({ text, check });
       if (callbacks.includes('openVersion')) adapters['openVersion'] = log('openVersion');
@@ -716,6 +718,9 @@ function libMain(): void {
     },
     printFigures(): void {
       frame?.printFigures();
+    },
+    goto(id: string, from?: string, how?: { holdBar?: boolean }): void {
+      frame?.goto(id, from, how);
     },
     destroy(): void {
       frame?.destroy();
@@ -795,6 +800,8 @@ export interface LibHost {
   setReading(mode: string): Promise<void>;
   /** DocFrame.printFigures (docserver parity T6): opens a print run and asks the frame for its figures. */
   printFigures(): Promise<void>;
+  /** DocFrame.goto(id, from?, how?) (the mount needs the `onPlace` callback): takes the frame to a place. */
+  goto(id: string, from?: string, how?: { holdBar?: boolean }): Promise<void>;
   destroy(): Promise<void>;
   /** Settle the deferred `loadMermaid` of the latest mount (spec.loader 'deferred') with spec.mermaidText. */
   releaseLoader(): Promise<void>;
@@ -850,6 +857,7 @@ ${served.hostBar === true ? '<div class="host-bar"><button id="host-settings" da
     command: (name) => p.evaluate((n) => (window.__libHost as LibApi).command(n), name),
     setReading: (mode) => p.evaluate((m) => (window.__libHost as LibApi).setReading(m), mode),
     printFigures: () => p.evaluate(() => (window.__libHost as LibApi).printFigures()),
+    goto: (id, from, how) => p.evaluate(([i, f, h]) => (window.__libHost as LibApi).goto(i, f, h), [id, from, how] as const),
     destroy: () => p.evaluate(() => (window.__libHost as LibApi).destroy()),
     releaseLoader: () => p.evaluate(() => (window.__libHost as LibApi).releaseLoader()),
     lib,

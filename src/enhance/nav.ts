@@ -31,7 +31,7 @@
 //                      screens away, measured on the place; a jump made at once is pinned, below), flash it, focus it (with
 //                      a journaled tabindex="-1" when it takes no focus of its own), then tell the host
 //                      (`onHash(idOf(el), { push, from })`, LD7: the id of `el` itself, not of its place) when it has an id.
-//   nav.goToHash(id, from)  the host's history moved to an entry of this document (the export goToHash, routed by the
+//   nav.goToHash(id, from, how?)  the host's history moved to an entry of this document (the export goToHash, routed by the
 //                      lifecycle): with a `from` token of the shape this library writes (checked like a stored position,
 //                      below, whoever made it), back to that place; otherwise to `id` when it names something here
 //                      (`id`'s element revealed, then its place, brought to the top at once and flashed, but not focused, as the reference's popstate
@@ -40,7 +40,10 @@
 //                      on (its own timer, kept by this instance, has not fired: the landing at `initialHash` and any jump
 //                      that flashes start one; the flash of the changes stepper, a feature's own, is another and does not count) the
 //                      flash is not restarted, while the jump itself (reveal, pin, reach) runs as ever. goTo, an in-frame
-//                      link or `j` and `k`, restarts a flash that is on, as it always did.
+//                      link or `j` and `k`, restarts a flash that is on, as it always did. It holds the bar
+//                      (position.holdBar) in both arms, the `from` restore and the `id` jump, unless `how.holdBar` is false
+//                      (wave 127): then it does not, and nothing else of the jump differs (reveal, pin, reach, flash and the
+//                      silence towards onHash are as above). The default, and any `how` but one whose `holdBar` is false, holds.
 //   one click listener on the root, delegated, for the document's links and the chrome's:
 //                      - a link whose href starts with `#`, clicked with the main button and no modifier, goes to its
 //                        target through goTo with push true, when byId finds one;
@@ -196,7 +199,7 @@ export interface Nav {
   idOf(el: Element): string | null;
   goTo(el: Element, how?: GoToHow): void;
   /** The host's history moved here: back to `from`'s place, else to `id`, else (null) to the top. */
-  goToHash(id: string | null, from: string | null): void;
+  goToHash(id: string | null, from: string | null, how?: { readonly holdBar?: boolean }): void;
 }
 
 export interface Position {
@@ -583,10 +586,11 @@ export function createNavigation(args: NavArgs): Navigation {
     if (id !== null) host.onHash(id, { push, from });
   };
 
-  const goToHash = (id: string | null, from: string | null): void => {
+  const goToHash = (id: string | null, from: string | null, how?: { readonly holdBar?: boolean }): void => {
+    const hold = how?.holdBar !== false; // the host's jump holds the phone bar unless it says it does not
     const back = parseToken(from);
     if (back !== null) {
-      holdBar();
+      if (hold) holdBar();
       pin(() => {
         restore(back);
       });
@@ -604,7 +608,7 @@ export function createNavigation(args: NavArgs): Navigation {
     reveal(named);
     if (target !== named) reveal(target); // does nothing once the instance is not live
     if (!live()) return;
-    holdBar();
+    if (hold) holdBar();
     jump(target, false);
     flash(target, true); // not again while the landing's (or an earlier jump's) mark is still on
   };

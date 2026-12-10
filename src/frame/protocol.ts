@@ -163,8 +163,14 @@ export type ParentToFrame =
   | { t: 'mermaid'; unavailable: true }
   /** A reader tool to toggle, by name (batch 1.1, C108): a frame older than this release ignores it, as it ignores every op it does not know. */
   | { t: 'command'; name: Exclude<CommandOp, 'goto'> }
-  /** Go to a place of the document: `id` by the fragment grammar, `from` the opaque token of a `hash` op (at most ANCHOR_LIMITS.from code units); the reader judges the token. */
-  | { t: 'command'; name: 'goto'; id: string; from?: string }
+  /**
+   * Go to a place of the document: `id` by the fragment grammar, `from` the opaque token of a `hash` op (at most ANCHOR_LIMITS.from code units); the reader judges the token.
+   * `hold` (wave 127), optional and only on `goto`: its one value is the string `'false'`, and it asks that the jump (the `from` restore and the `id` jump alike) does not
+   * hold the phone bar shown; absent, the jump holds it for a moment, as ever. Any other value (the boolean, `'true'`, `''`, a number) refuses the whole message (`type`),
+   * and `hold` on another command name refuses it (`keys`). A host that never sends `hold` gets today's behaviour; a frame older than this key refuses a goto that carries it
+   * (`keys`, so nothing happens there), which is why the two ship together and a host that may face an older frame keeps the default.
+   */
+  | { t: 'command'; name: 'goto'; id: string; from?: string; hold?: 'false' }
   /**
    * The host's appearance while the frame is open (the appearance contract, src/enhance/appearance.ts): `{mode, colour?,
    * skin?, label?}`. The port parser checks only the outer shape; the reader script runs `parseAppearance` on the value. A
@@ -209,7 +215,7 @@ export const OP_KEYS = freeze({
   prefs: freeze(['t', 'theme', 'width', 'font'] as const),
   'changes.result': freeze(['t', 'sha', 'ranges', 'removedAfter', 'unavailable'] as const),
   mermaid: freeze(['t', 'text', 'unavailable'] as const),
-  command: freeze(['t', 'name', 'id', 'from'] as const),
+  command: freeze(['t', 'name', 'id', 'from', 'hold'] as const),
   appearance: freeze(['t', 'v', 'appearance'] as const),
   reading: freeze(['t', 'mode'] as const),
   ready: freeze(['t', 'v', 'nonce'] as const),

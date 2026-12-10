@@ -1341,6 +1341,77 @@ describe('goToHash (LD7)', () => {
     expect(position.barHeld()).toBe(false); // nothing after the destroy, the bar's hold included
   });
 
+  describe('a jump that does not hold the bar (wave 127, part 4): how.holdBar false', () => {
+    const TOP = tokenOf({ line: null, offset: 0, y: 10 });
+
+    it('the id jump: no hold of the phone bar, while the jump, the flash and the pin are those of the default', async () => {
+      const s = stage();
+      vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      const root = mount();
+      await enhance(root, {});
+      const { position } = ctxOf(root);
+      const design = el(root, 'h2', '2-design');
+      goToHash(root, '2-design', null, { holdBar: false });
+      expect(position.barHeld()).toBe(false);
+      expect(s.intoView).toEqual([[design, 'auto']]);
+      expect(design.classList.contains('flash')).toBe(true);
+      expect(document.activeElement).not.toBe(design);
+      // the pin is the default's: a drift is brought back by the next keep
+      s.y = 3000;
+      position.keep(() => undefined);
+      expect(s.intoView.map(([e]) => e.id)).toEqual(['2-design', '2-design']);
+      // the default, and a how that says nothing, still hold it
+      goToHash(root, '3-plan');
+      expect(position.barHeld()).toBe(true);
+    });
+
+    it('the from restore: no hold either, and the restore itself is the default\'s', async () => {
+      const s = stage();
+      const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      const root = mount();
+      await enhance(root, {});
+      const { position } = ctxOf(root);
+      goToHash(root, null, TOP, { holdBar: false });
+      expect(position.barHeld()).toBe(false);
+      const quiet = s.scrolled.slice();
+      expect(quiet.length).toBeGreaterThan(0);
+      now.mockReturnValue(2_000_000);
+      s.scrolled.length = 0;
+      goToHash(root, null, TOP);
+      expect(position.barHeld()).toBe(true);
+      expect(s.scrolled).toEqual(quiet);
+    });
+
+    it('only holdBar === false skips the hold: true, {}, an absent how and anything that is no how or no boolean keep today\'s hold', async () => {
+      stage();
+      const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      const root = mount();
+      await enhance(root, {});
+      const { position } = ctxOf(root);
+      const wrong: unknown[] = [undefined, null, 7, 'x', true, [], {}, { holdBar: true }, { holdBar: undefined }, { holdBar: 'false' }, { holdBar: 0 }, { holdBar: null }, { holdBar: [false] }];
+      for (const [i, how] of wrong.entries()) {
+        now.mockReturnValue(10_000_000 * (i + 1)); // each call starts with the bar free
+        expect(position.barHeld(), `before ${String(i)}`).toBe(false);
+        goToHash(root, '2-design', null, how as never);
+        expect(position.barHeld(), JSON.stringify(how) ?? 'undefined').toBe(true);
+        now.mockReturnValue(10_000_000 * (i + 1) + 5000);
+        goToHash(root, null, TOP, how as never);
+        expect(position.barHeld(), `from ${JSON.stringify(how) ?? 'undefined'}`).toBe(true);
+      }
+    });
+
+    it('an id that names nothing, and a root not enhanced, still do nothing', async () => {
+      const s = stage();
+      vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      const root = mount();
+      await enhance(root, {});
+      goToHash(root, 'nowhere', null, { holdBar: false });
+      goToHash(mount(), '2-design', null, { holdBar: false });
+      expect(s.intoView).toEqual([]);
+      expect(ctxOf(root).position.barHeld()).toBe(false);
+    });
+  });
+
   it('a root not enhanced, still starting or destroyed: nothing', async () => {
     const s = stage();
     const root = mount();
@@ -1552,6 +1623,38 @@ describe('the goto command (docserver parity T3): what Back sends the frame', ()
     expect(runEnhancementCommand(root, 'goto', { id: 'nowhere' })).toBe(true);
     expect(s.intoView).toHaveLength(2);
     expect(s.scrolled).toEqual([]);
+  });
+
+  it('the goto command takes holdBar (wave 127, part 4): false skips the bar hold, for the id and for a from; true or absent holds; no other value is an argument', async () => {
+    const s = stage();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const root = mount();
+    await enhance(root, {});
+    const { position } = ctxOf(root);
+    const TOP = tokenOf({ line: null, offset: 0, y: 10 }) as string;
+    expect(runEnhancementCommand(root, 'goto', { id: '2-design', holdBar: false })).toBe(true);
+    expect(position.barHeld()).toBe(false);
+    expect(s.intoView).toHaveLength(1);
+    expect(runEnhancementCommand(root, 'goto', { id: '2-design', from: TOP, holdBar: false })).toBe(true);
+    expect(position.barHeld()).toBe(false);
+    expect(s.scrolled).toHaveLength(1);
+    // a from that is no token falls to the id, still without the hold
+    expect(runEnhancementCommand(root, 'goto', { id: '3-plan', from: '{"line": "x y", "offset": 0, "y": 0}', holdBar: false })).toBe(true);
+    expect(position.barHeld()).toBe(false);
+    for (const [i, args] of [{ id: '2-design', holdBar: true }, { id: '2-design', holdBar: undefined }, { id: '2-design' }, { id: '2-design', from: TOP, holdBar: true }].entries()) {
+      now.mockReturnValue(10_000_000 * (i + 1));
+      expect(runEnhancementCommand(root, 'goto', args), JSON.stringify(args)).toBe(true);
+      expect(position.barHeld(), JSON.stringify(args)).toBe(true);
+    }
+    // a holdBar that is neither a boolean nor undefined answers false, as a wrong `from` does, and moves nothing
+    now.mockReturnValue(900_000_000);
+    const moved = [s.intoView.length, s.scrolled.length];
+    for (const holdBar of [0, 1, null, 'false', 'true', '', {}, [false]]) {
+      expect(runEnhancementCommand(root, 'goto', { id: '2-design', holdBar } as never), String(holdBar)).toBe(false);
+    }
+    expect(runEnhancementCommand(root, 'goto', { id: '2-design', from: TOP, holdBar: 'false' } as never)).toBe(false);
+    expect([s.intoView.length, s.scrolled.length]).toEqual(moved);
+    expect(position.barHeld()).toBe(false);
   });
 
   it('a malformed argument, a missing one and a root that is not enhanced answer false and move nothing', async () => {

@@ -62,7 +62,7 @@
 // the frame paces them itself, so a host that gave it is never refused for a well-paced frame) and is handed each as `onReader(act)`;
 // `DocFrame.setReading(mode)` posts a `reading` op once ready, else queues it (the latest wins), and seeds every later mount, which posts
 // it again at its own ready (an `off` posts nothing: a new mount is off).
-// `closeOverlay()`, `goto(id, from?)` and `printFigures()` post their command
+// `closeOverlay()`, `goto(id, from?, how?)` and `printFigures()` post their command
 // after ready and do nothing before it, after destroy() or after a fallback, as `command` does (they move no focus).
 //
 // Teardown: a fallback clears the timers, closes the port, removes the iframe and calls onFallback once; it never
@@ -248,8 +248,16 @@ export interface DocFrame {
    * the position token an `onHash` entry gave as `from`. An `id` outside the grammar or a `from` that is not a token
    * throws a TypeError, whatever the state, and so does a host with no `onPlace`; once ready it posts, and before it, after
    * destroy() and after a fallback it does nothing.
+   *
+   * `how` (wave 127), optional, a plain object `{ holdBar?: boolean }`: the reader's jump holds the phone bar shown for a
+   * moment, as every jump does; `holdBar: false` asks it not to (for the `from` restore and the `id` jump alike), and posts
+   * the command with `hold: 'false'`. `holdBar` true or absent, and a `how` that says nothing, post today's message byte for
+   * byte. A `how` that is not a plain object, has a key other than `holdBar` (a typo of it included) or a getter, or whose own `holdBar` is
+   * not a boolean, throws a TypeError, whatever the state, as a wrong `id` or `from` does (the checks run in the order id, from, how,
+   * then the host's `onPlace`); an inherited `holdBar` is not read. A frame older than this key refuses a goto that carries `hold` (nothing at all happens
+   * there), so a host that may face an older frame keeps the default; the frame and this host ship in one library version.
    */
-  goto(id: string, from?: string): void;
+  goto(id: string, from?: string, how?: { readonly holdBar?: boolean }): void;
   /**
    * Opens one print run and asks the frame for its figures; they arrive through `onPrintFigure` (needs it, else a
    * TypeError, whatever the state). A second call replaces the run, and when the first was unfinished, figures it already
@@ -1083,12 +1091,18 @@ export function mountDocFrame(el: HTMLElement, o: { readonly document: RenderInp
       if (destroyed) return;
       sendWire({ name: 'close-overlay' });
     },
-    goto(id, from) {
+    goto(id, from, how) {
       if (typeof id !== 'string' || !isFragmentId(id)) throw new TypeError('pinax-lib host: goto needs an id inside the fragment grammar');
       if (from !== undefined && !isAnchorToken(from)) throw new TypeError('pinax-lib host: goto\'s from must be a position token');
+      if (how !== undefined && !isPlain(how)) throw new TypeError('pinax-lib host: goto\'s how must be a plain object');
+      // Read like the host's other option objects (ownData): an unknown key (a typo of holdBar included) or a getter is a TypeError, and an inherited holdBar is not read.
+      // (ownData's record is an ordinary object, so its member is read only when it is its own: a polluted prototype adds nothing.)
+      const given = how === undefined ? {} : ownData(how, 'goto\'s how', ['holdBar']);
+      const holdBar = Object.hasOwn(given, 'holdBar') ? given['holdBar'] : undefined;
+      if (holdBar !== undefined && typeof holdBar !== 'boolean') throw new TypeError('pinax-lib host: goto\'s how.holdBar must be a boolean');
       if (!places) throw new TypeError('pinax-lib host: goto needs adapters.onPlace');
       if (destroyed) return;
-      sendWire(from === undefined ? { name: 'goto', id } : { name: 'goto', id, from });
+      sendWire({ name: 'goto', id, ...(from === undefined ? {} : { from }), ...(holdBar === false ? { hold: 'false' } : {}) });
     },
     printFigures() {
       if (c.callbacks.onPrintFigure === undefined) throw new TypeError('pinax-lib host: printFigures needs adapters.onPrintFigure');

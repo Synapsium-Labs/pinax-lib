@@ -2372,6 +2372,102 @@ describe('docserver parity T2: the adapters, the seed and the three commands', (
       expect(document.activeElement === other).toBe(true);
     });
 
+    it('goto(id, from, { holdBar }) (wave 127, part 4): holdBar false adds hold: "false"; true, absent and an empty how send today\'s message byte for byte', async () => {
+      const m = await ready(PLAIN, calls().over);
+      m.frame.goto('heading-two', undefined, { holdBar: false });
+      m.frame.goto('fnref1:1', TOKEN, { holdBar: false });
+      m.frame.goto('heading-two', undefined, { holdBar: true });
+      m.frame.goto('heading-two', TOKEN, { holdBar: true });
+      m.frame.goto('heading-two', undefined, {});
+      m.frame.goto('heading-two', undefined, { holdBar: undefined } as never);
+      m.frame.goto('heading-two', undefined, Object.create(null) as never);
+      m.frame.goto('heading-two');
+      const sent = frameBound(m);
+      expect(sent).toEqual([
+        { t: 'command', name: 'goto', id: 'heading-two', hold: 'false' },
+        { t: 'command', name: 'goto', id: 'fnref1:1', from: TOKEN, hold: 'false' },
+        { t: 'command', name: 'goto', id: 'heading-two' },
+        { t: 'command', name: 'goto', id: 'heading-two', from: TOKEN },
+        { t: 'command', name: 'goto', id: 'heading-two' },
+        { t: 'command', name: 'goto', id: 'heading-two' },
+        { t: 'command', name: 'goto', id: 'heading-two' },
+        { t: 'command', name: 'goto', id: 'heading-two' },
+      ]);
+      expect(Object.keys(sent[0] as object)).toEqual(['t', 'name', 'id', 'hold']);
+      expect(Object.keys(sent[1] as object)).toEqual(['t', 'name', 'id', 'from', 'hold']);
+      expect(sent.slice(2).map((x) => Object.keys(x as object).join())).toEqual(['t,name,id', 't,name,id,from', 't,name,id', 't,name,id', 't,name,id', 't,name,id']);
+    });
+
+    it('a how that is not a plain object, or a holdBar that is not a boolean, throws a TypeError in every state and posts nothing', async () => {
+      const live = await ready(PLAIN, calls().over);
+      const early = mount(PLAIN, calls().over);
+      const gone = await ready(PLAIN, calls().over);
+      gone.frame.destroy();
+      class How {
+        holdBar = false;
+      }
+      for (const m of [live, early, gone]) {
+        for (const how of [null, 1, 'false', true, false, [], [false], () => undefined, new How(), new Date()]) {
+          expect(() => m.frame.goto('title', undefined, how as never), String(how)).toThrow(TypeError);
+        }
+        for (const holdBar of [null, 0, 1, 'false', 'true', '', {}, [false]]) {
+          expect(() => m.frame.goto('title', undefined, { holdBar } as never), String(holdBar)).toThrow(TypeError);
+          expect(() => m.frame.goto('title', TOKEN, { holdBar } as never), `from and ${String(holdBar)}`).toThrow(TypeError);
+        }
+        expect(frameBound(m)).toEqual([]);
+      }
+      expect(() => live.frame.goto('title', undefined, { holdBar: false })).not.toThrow();
+    });
+
+    it('how is read like the host\'s other option objects (wave 127 fix round): an unknown key (a typo of holdBar included) and a getter are TypeErrors, an inherited holdBar is not read', async () => {
+      const live = await ready(PLAIN, calls().over);
+      const early = mount(PLAIN, calls().over);
+      for (const m of [live, early]) {
+        for (const how of [{ holdbar: false }, { hold: false }, { hold: 'false' }, { holdBar: false, extra: 1 }, { extra: undefined }]) {
+          expect(() => m.frame.goto('title', undefined, how as never), JSON.stringify(how)).toThrow(TypeError);
+        }
+        const getter = Object.defineProperty({}, 'holdBar', { get: () => false, enumerable: true });
+        expect(() => m.frame.goto('title', undefined, getter as never)).toThrow(TypeError);
+        expect(() => m.frame.goto('title', TOKEN, getter as never)).toThrow(TypeError);
+        expect(() => m.frame.goto('title', undefined, { [Symbol('s')]: 1 } as never)).toThrow(TypeError);
+        expect(frameBound(m)).toEqual([]);
+      }
+      // a null-prototype object is plain; its own holdBar is read
+      live.frame.goto('title', undefined, Object.assign(Object.create(null) as object, { holdBar: false }));
+      // an inherited holdBar is no holdBar: the message is today's
+      (Object.prototype as Record<string, unknown>)['holdBar'] = false;
+      try {
+        live.frame.goto('heading-two');
+        live.frame.goto('heading-two', undefined, {});
+      } finally {
+        delete (Object.prototype as Record<string, unknown>)['holdBar'];
+      }
+      expect(frameBound(live)).toEqual([
+        { t: 'command', name: 'goto', id: 'title', hold: 'false' },
+        { t: 'command', name: 'goto', id: 'heading-two' },
+        { t: 'command', name: 'goto', id: 'heading-two' },
+      ]);
+    });
+
+    it('how is checked after id and from, and before the onPlace and ready states: a bad id wins over a bad how, a bad how over no onPlace; a good one before ready or after destroy posts nothing', async () => {
+      const none = await ready();
+      expect(() => none.frame.goto('a b', undefined, { holdBar: 1 } as never)).toThrow(/fragment grammar/);
+      expect(() => none.frame.goto('title', 'x', { holdBar: 1 } as never)).toThrow(/position token/);
+      expect(() => none.frame.goto('title', undefined, { holdBar: 1 } as never)).toThrow(/how\.holdBar must be a boolean/);
+      expect(() => none.frame.goto('title', undefined, 7 as never)).toThrow(/how must be a plain object/);
+      expect(() => none.frame.goto('title', undefined, { holdbar: false } as never)).toThrow(/unknown key holdbar/);
+      const early = mount(PLAIN, calls().over);
+      await early.loaded();
+      early.frame.goto('title', undefined, { holdBar: false });
+      early.say({ t: 'ready', v: 1, nonce: early.nonce });
+      expect(frameBound(early)).toEqual([]);
+      expect(() => none.frame.goto('title', undefined, { holdBar: false })).toThrow(/onPlace/);
+      const d = await ready(PLAIN, calls().over);
+      d.frame.destroy();
+      d.frame.goto('title', undefined, { holdBar: false });
+      expect(frameBound(d)).toEqual([]);
+    });
+
     it('an id outside the fragment grammar, or a from that is no token, throws a TypeError in every state and posts nothing', async () => {
       const live = await ready(PLAIN, calls().over);
       const early = mount(PLAIN, calls().over);
