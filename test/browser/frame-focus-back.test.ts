@@ -6,8 +6,8 @@
 // sheet opens, and the frame sees `focusout` of the link with no related target and the window's `blur` (about 5 ms after
 // Enter); after Cancel the window's `focus` comes and the frame's active element is its body. The order of those two differs
 // by engine and is stable in each: Chromium sends the focusout first, WebKit the window's blur first (its pointer control shows
-// the same order). Measured with this file alone three times and once beside a loaded run, in each engine; the hosted WebKit
-// legs gave the same order. The feature does not depend on it: it acts at the window's focus. The wanted
+// the same order). Measured with this file alone three times and once beside a loaded run, in each engine; the WebKit run of
+// both hosted Node legs (22 and 24) gave the same order. The feature does not depend on it: it acts at the window's focus. The wanted
 // end: the link is the active element again, the frame's scroll position as the reader left it.
 //
 //   - keyboard (Tab to the link, Enter): the link is the active element after the give-back, the scroll position unchanged

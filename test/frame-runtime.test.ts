@@ -550,7 +550,14 @@ describe("B7.4 the frame's port: a command reaches the reader, and a command tha
       ['command', [ROOT_EL, 'print-figures']],
     ]);
     // `from` is undefined (the reader reads it as absent) when the message had none; the two older arities are two arguments.
-    expect((r.calls[0]?.[1][2] as { from?: unknown }).from).toBeUndefined();
+    // The argument object has exactly three keys, id, from and holdBar, every time (dispatch writes them all and leaves absent ones undefined),
+    // so a stray key, or a key that goes missing, is red here; toEqual above does not tell an absent key from an undefined one.
+    const arg = (i: number): Record<string, unknown> => r.calls[i]?.[1][2] as Record<string, unknown>;
+    for (const i of [0, 1]) expect(Object.keys(arg(i)).sort(), `goto ${String(i)}: the keys of its argument`).toEqual(['from', 'holdBar', 'id']);
+    expect(arg(0)['from']).toBeUndefined();
+    expect(arg(0)['holdBar']).toBeUndefined();
+    expect(arg(1)['from']).toBe('{"line":null,"offset":0,"y":0}');
+    expect(arg(1)['holdBar']).toBeUndefined();
     expect(r.calls[2]?.[1]).toHaveLength(2);
     expect(r.calls[3]?.[1]).toHaveLength(2);
   });
@@ -564,9 +571,16 @@ describe("B7.4 the frame's port: a command reaches the reader, and a command tha
     expect(r.calls[0]).toEqual(['command', [ROOT_EL, 'goto', { id: 'heading-two', holdBar: false }]]);
     expect(r.calls[1]).toEqual(['command', [ROOT_EL, 'goto', { id: 'heading-two', from: '{"line":null,"offset":0,"y":0}', holdBar: false }]]);
     expect((r.calls[2]?.[1][2] as { holdBar?: unknown }).holdBar).toBeUndefined();
-    // an undefined `from` or `holdBar` is absent to the reader; only a hold of 'false' makes holdBar false
-    expect((r.calls[0]?.[1][2] as { from?: unknown }).from).toBeUndefined();
-    expect((r.calls[2]?.[1][2] as { holdBar?: unknown; from?: unknown }).from).toBeUndefined();
+    // an undefined `from` or `holdBar` is absent to the reader; only a hold of 'false' makes holdBar false. The argument object has exactly
+    // the keys id, from and holdBar in all three (an undefined key is a key: a stray one, or a missing one, is red here)
+    const arg = (i: number): Record<string, unknown> => r.calls[i]?.[1][2] as Record<string, unknown>;
+    for (const i of [0, 1, 2]) expect(Object.keys(arg(i)).sort(), `goto ${String(i)}: the keys of its argument`).toEqual(['from', 'holdBar', 'id']);
+    expect(arg(0)['from']).toBeUndefined();
+    expect(arg(0)['holdBar']).toBe(false);
+    expect(arg(1)['from']).toBe('{"line":null,"offset":0,"y":0}');
+    expect(arg(1)['holdBar']).toBe(false);
+    expect(arg(2)['from']).toBeUndefined();
+    expect(arg(2)['holdBar']).toBeUndefined();
   });
 
   it('the older four commands still hand the reader two arguments: the root and the name', () => {

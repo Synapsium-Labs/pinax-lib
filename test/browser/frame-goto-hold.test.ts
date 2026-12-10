@@ -6,7 +6,8 @@
 // BAR_HOLD_MS, 1600 ms, after a jump) a long document is opened at a section far down, the reader scrolls back up a
 // little (the bar is shown), and the host sends goto to a section above. The jump goes up, so the bar stays shown after it
 // either way; what differs is the one scroll down of 400 px that follows within the hold:
-//   - goto with `holdBar: false`: the bar hides within about 150 ms of that scroll (nothing holds it);
+//   - goto with `holdBar: false`: the bar hides within 400 ms of that scroll (nothing holds it; the bound the case holds is 400 ms,
+//     and it measured 4 to 23 ms from the scroll on both engines, in 3 runs each, so 400 is a wide margin, not a tight one);
 //   - the default goto: the bar stays shown after that scroll (held), and hides after a scroll once the hold is over
 //     (so the hold, and nothing else, kept it).
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -77,7 +78,7 @@ async function jumpUp(host: LibHost, how?: { holdBar?: boolean }): Promise<numbe
 }
 
 describeBrowsers((browser: BrowserName) => {
-  it('goto with holdBar false: the bar hides within 150 ms of one 400 px scroll down that follows the jump', async () => {
+  it('goto with holdBar false: the bar hides within 400 ms of one 400 px scroll down that follows the jump', async () => {
     const host = await open(browser);
     try {
       const t0 = await jumpUp(host, { holdBar: false });
@@ -95,7 +96,7 @@ describeBrowsers((browser: BrowserName) => {
       }
       record('holdBar false', { sinceGoto: hiddenAt - t0, sinceScroll: hiddenAt - tScroll });
       expect(hiddenAt, `the bar did not hide before ${String(INSIDE_HOLD)} ms after the goto`).toBeGreaterThan(0);
-      expect(hiddenAt - tScroll, 'the bar hides within about 150 ms of the scroll').toBeLessThan(400);
+      expect(hiddenAt - tScroll, 'the bar hides within 400 ms of the scroll').toBeLessThan(400);
     } finally {
       await host.close();
     }
