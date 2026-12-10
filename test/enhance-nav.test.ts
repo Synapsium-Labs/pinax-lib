@@ -1566,3 +1566,364 @@ describe('the goto command (docserver parity T3): what Back sends the frame', ()
     expect(runEnhancementCommand(mount(), 'goto', { id: '2-design' })).toBe(false);
   });
 });
+
+describe('the place of a comment anchor (wave 127, part 2)', () => {
+  /** The comment anchor `<!-- id:X -->` of `root` with this id. */
+  const anchorOf = (root: Element, id: string): HTMLElement => {
+    const found = Array.from(root.querySelectorAll('span.doc-anchor')).find((a) => a.id === id);
+    if (found === undefined) throw new Error(`no anchor ${id}`);
+    return found as HTMLElement;
+  };
+
+  const UNDER = '# T\n\n## One\n\n<!-- id:one-a -->\n\nText of one.\n\n## Two\n\nText of two.\n';
+
+  it('an anchor under a heading: goTo reveals, brings up, flashes and focuses the heading; onHash hears the anchor\'s id', async () => {
+    const s = stage();
+    const onHash = vi.fn();
+    const root = mount(UNDER);
+    await enhance(root, { onHash });
+    const one = el(root, 'h2', 'one');
+    const a = anchorOf(root, 'one-a');
+    const { nav } = ctxOf(root);
+    expect(nav.byId('one-a')).toBe(a); // the answers of byId and idOf are unchanged
+    expect(nav.idOf(a)).toBe('one-a');
+    nav.goTo(a);
+    expect(s.intoView).toEqual([[one, 'smooth']]);
+    expect(one.classList.contains('flash')).toBe(true);
+    expect(document.activeElement).toBe(one);
+    expect(one.getAttribute('tabindex')).toBe('-1');
+    expect(a.classList.contains('flash')).toBe(false);
+    expect(a.hasAttribute('tabindex')).toBe(false);
+    expect(onHash.mock.calls).toEqual([['one-a', { push: true, from: null }]]);
+  });
+
+  it('an in-document link to the anchor lands on and marks the heading, and the host hears the anchor\'s id', async () => {
+    const s = stage();
+    const onHash = vi.fn();
+    const root = mount('# T\n\nGo to [one](#one-a).\n\n## One\n\n<!-- id:one-a -->\n\nText.\n');
+    await enhance(root, { onHash });
+    const one = el(root, 'h2', 'one');
+    expect(click(find(root, 'a[href="#one-a"]'))).toBe(true);
+    expect(s.intoView.at(-1)?.[0]).toBe(one);
+    expect(one.classList.contains('flash')).toBe(true);
+    expect(document.activeElement).toBe(one);
+    expect(onHash.mock.calls).toEqual([['one-a', { push: true, from: null }]]);
+  });
+
+  it('the place is where the heading stands: `far` is measured on it, and the place left is measured before anything moves', async () => {
+    const s = stage();
+    const onHash = vi.fn();
+    const root = mount(UNDER);
+    await enhance(root, { onHash });
+    const one = el(root, 'h2', 'one');
+    const a = anchorOf(root, 'one-a');
+    const para = a.nextElementSibling as HTMLElement;
+    s.tops.set(one, 5000); // the heading is more than two screens from the window; the anchor's own top is not
+    s.tops.set(a, 1000);
+    s.tops.set(para, 1030);
+    s.y = 900;
+    s.hit = para;
+    ctxOf(root).nav.goTo(a);
+    expect(s.intoView).toEqual([[one, 'auto']]); // far: made at once
+    // the reader's place left, taken before the jump moved the window (the stage's scrollIntoView moved it to 5000)
+    expect(onHash.mock.calls).toEqual([['one-a', { push: true, from: JSON.stringify({ line: para.getAttribute('data-line'), offset: 130, y: 900 }) }]]);
+  });
+
+  it('a run of anchors under one heading: each one\'s place is that heading', async () => {
+    const s = stage();
+    const onHash = vi.fn();
+    const root = mount('# T\n\n## One\n\n<!-- id:a1 -->\n\n<!-- id:a2 -->\n\nText.\n');
+    await enhance(root, { onHash });
+    const one = el(root, 'h2', 'one');
+    const { nav } = ctxOf(root);
+    nav.goTo(anchorOf(root, 'a2'));
+    expect(s.intoView).toEqual([[one, 'smooth']]);
+    expect(document.activeElement).toBe(one);
+    nav.goTo(anchorOf(root, 'a1'));
+    expect(s.intoView.at(-1)?.[0]).toBe(one);
+    expect(onHash.mock.calls.map((c) => c[0])).toEqual(['a2', 'a1']);
+  });
+
+  it('chrome between the heading and its anchor (the live document) does not change the place', async () => {
+    const s = stage();
+    const root = mount(UNDER);
+    await enhance(root);
+    const one = el(root, 'h2', 'one');
+    const a = anchorOf(root, 'one-a');
+    const note = document.createElement('button');
+    note.setAttribute(CHROME_ATTR, '');
+    one.after(note); // a fold note, a control: between the heading and the anchor, after the ids were read
+    expect(one.nextElementSibling).toBe(note);
+    expect(note.nextElementSibling).toBe(a);
+    ctxOf(root).nav.goTo(a);
+    expect(s.intoView).toEqual([[one, 'smooth']]);
+    expect(document.activeElement).toBe(one);
+    expect(one.classList.contains('flash')).toBe(true);
+  });
+
+  it('a lone top-level anchor: the block that follows it', async () => {
+    const s = stage();
+    const onHash = vi.fn();
+    const root = mount('# T\n\nIntro text.\n\n<!-- id:lone -->\n\nSecond text.\n\nThird text.\n');
+    await enhance(root, { onHash });
+    const a = anchorOf(root, 'lone');
+    const second = a.nextElementSibling as HTMLElement;
+    expect(second.textContent).toBe('Second text.');
+    ctxOf(root).nav.goTo(a);
+    expect(second.classList.contains('flash')).toBe(true);
+    expect(a.classList.contains('flash')).toBe(false);
+    expect(document.activeElement).toBe(second);
+    expect(second.getAttribute('tabindex')).toBe('-1');
+    expect(s.scrolled).toHaveLength(1); // a block with no id: the window, by the margin an id would give it
+    expect(s.intoView).toEqual([]);
+    expect(onHash.mock.calls.map((c) => c[0])).toEqual(['lone']);
+  });
+
+  it('a link to an anchor inside a folded section unfolds it, as before; the heading is the place; a jump to the heading itself leaves its own section folded', async () => {
+    stage();
+    const root = mount('# T\n\n**Spec** · 2026-10-20 · Status: Draft\n\n## One\n\n<!-- id:one-a -->\n\nText.\n\n## Two\n\nMore.\n\n## Three\n\nEnd.\n');
+    await enhance(root, { storageKey: 'k', storage: { snapshot: { [docKey('k', 'folds')]: '["one"]' } } });
+    const one = el(root, 'h2', 'one');
+    const ctx = ctxOf(root);
+    expect(one.classList.contains('folded')).toBe(true);
+    expect(one.nextElementSibling?.hasAttribute(CHROME_ATTR)).toBe(true); // the fold note, between the heading and its anchor
+    ctx.nav.goTo(one); // the control: the heading itself is shown, its section stays as it was
+    expect(one.classList.contains('folded')).toBe(true);
+    ctx.nav.goTo(anchorOf(root, 'one-a'));
+    expect(one.classList.contains('folded')).toBe(false); // the anchor is inside the section: revealing it opens the section
+    expect(document.activeElement).toBe(one); // and the heading is the place
+    expect(one.classList.contains('flash')).toBe(true);
+    ctx.folds.setFold(one, true);
+    expect(one.classList.contains('folded')).toBe(true);
+    goToHash(root, 'one-a');
+    expect(one.classList.contains('folded')).toBe(false);
+  });
+
+  it('what is revealed: the named element first, then its place (goTo, goToHash and the landing); an element that is its own place once', async () => {
+    stage();
+    const revealed: (string | null)[] = [];
+    hooks.before.push({
+      name: 'record',
+      build: (ctx: FeatureContext) => {
+        ctx.onReveal((e) => void revealed.push(e.id === '' ? e.localName : e.id));
+      },
+    } satisfies Feature);
+    const root = mount(UNDER);
+    await enhance(root, { initialHash: 'one-a' });
+    expect(revealed).toEqual(['one-a', 'one']); // the landing
+    revealed.length = 0;
+    const { nav } = ctxOf(root);
+    nav.goTo(anchorOf(root, 'one-a'));
+    expect(revealed).toEqual(['one-a', 'one']);
+    revealed.length = 0;
+    goToHash(root, 'one-a');
+    expect(revealed).toEqual(['one-a', 'one']);
+    revealed.length = 0;
+    nav.goTo(el(root, 'h2', 'two')); // a heading is its own place: revealed once
+    expect(revealed).toEqual(['two']);
+  });
+
+  it('a revealer that destroys the instance while the place is revealed (after the named element) stops goTo, goToHash and the landing', async () => {
+    const s = stage();
+    const onHash = vi.fn();
+    let armed = false;
+    hooks.before.push({
+      name: 'destroying',
+      build: (ctx: FeatureContext) => {
+        ctx.onReveal((e) => {
+          if (armed && /^h[1-6]$/.test(e.localName)) void destroyEnhancement(ctx.root);
+        });
+      },
+    } satisfies Feature);
+    const root = mount(UNDER);
+    await enhance(root, { onHash });
+    const one = el(root, 'h2', 'one');
+    const { nav } = ctxOf(root);
+    armed = true;
+    nav.goTo(anchorOf(root, 'one-a'));
+    await Promise.resolve();
+    expect(onHash).not.toHaveBeenCalled(); // stopped before the host was told
+    expect(s.intoView).toEqual([]);
+    expect(one.classList.contains('flash')).toBe(false);
+    expect(document.activeElement).not.toBe(one); // the focus was not taken after the destroy
+    const again = mount(UNDER);
+    armed = false;
+    await enhance(again, { onHash });
+    armed = true;
+    goToHash(again, 'one-a');
+    await Promise.resolve();
+    expect(s.intoView).toEqual([]); // nothing was brought up
+    expect(el(again, 'h2', 'one').classList.contains('flash')).toBe(false); // and nothing was marked
+    const add = vi.spyOn(document, 'addEventListener');
+    const third = mount(UNDER);
+    await expect(enhance(third, { initialHash: 'one-a' })).rejects.toMatchObject({ code: 'aborted' });
+    expect(s.intoView).toEqual([]);
+    expect(add.mock.calls.filter(([type]) => type === 'wheel')).toEqual([]); // no pin
+  });
+
+  it('a place that has left the root since is not used: the anchor itself is the target', async () => {
+    const s = stage();
+    const root = mount(UNDER);
+    await enhance(root);
+    const one = el(root, 'h2', 'one');
+    const a = anchorOf(root, 'one-a');
+    one.remove();
+    ctxOf(root).nav.goTo(a);
+    expect(s.intoView).toEqual([[a, 'smooth']]);
+    expect(document.activeElement).toBe(a);
+    expect(a.classList.contains('flash')).toBe(true);
+  });
+
+  it('only a comment anchor has a place of its own: a span with an id, or a div of the same class, is itself', async () => {
+    const s = stage();
+    const parsed = new DOMParser().parseFromString(
+      `<!doctype html><body>${render('# T\n\n## One\n\nText.\n').html}<h2 id="two">Two</h2><span id="plain-span"></span><h2 id="three">Three</h2><div class="doc-anchor" id="plain-div"></div><p>After.</p></body>`,
+      'text/html',
+    );
+    const root = document.createElement('main');
+    root.append(...Array.from(parsed.body.childNodes).map((n) => document.importNode(n, true)));
+    document.body.append(root);
+    mounted.push(root);
+    await enhance(root);
+    const { nav } = ctxOf(root);
+    const span = find(root, '#plain-span');
+    const div = find(root, '#plain-div');
+    nav.goTo(span);
+    expect(s.intoView.at(-1)?.[0]).toBe(span);
+    expect(document.activeElement).toBe(span);
+    nav.goTo(div);
+    expect(s.intoView.at(-1)?.[0]).toBe(div);
+    expect(document.activeElement).toBe(div);
+  });
+
+  it('a lone anchor skips a run of anchors to the block that follows them', async () => {
+    stage();
+    const root = mount('# T\n\nIntro text.\n\n<!-- id:l1 -->\n\n<!-- id:l2 -->\n\nSecond text.\n');
+    await enhance(root);
+    const second = blockAfterAnchors(anchorOf(root, 'l1'));
+    ctxOf(root).nav.goTo(anchorOf(root, 'l1'));
+    expect(document.activeElement).toBe(second);
+    expect(second.textContent).toBe('Second text.');
+  });
+
+  it('a lone anchor in a list item: the item', async () => {
+    const s = stage();
+    const onHash = vi.fn();
+    const root = mount('# T\n\n- <!-- id:in-li -->\n  item text\n');
+    await enhance(root, { onHash });
+    const a = anchorOf(root, 'in-li');
+    const li = a.parentElement as HTMLElement;
+    expect(li.localName).toBe('li');
+    ctxOf(root).nav.goTo(a);
+    expect(li.classList.contains('flash')).toBe(true);
+    expect(document.activeElement).toBe(li);
+    expect(s.scrolled).toHaveLength(1);
+    expect(onHash.mock.calls.map((c) => c[0])).toEqual(['in-li']);
+  });
+
+  it('a lone anchor in a blockquote: the blockquote', async () => {
+    const s = stage();
+    const root = mount('# T\n\n> <!-- id:in-q -->\n> quoted text\n');
+    await enhance(root);
+    const a = anchorOf(root, 'in-q');
+    const quote = a.parentElement as HTMLElement;
+    expect(quote.localName).toBe('blockquote');
+    ctxOf(root).nav.goTo(a);
+    expect(quote.classList.contains('flash')).toBe(true);
+    expect(document.activeElement).toBe(quote);
+    expect(s.scrolled).toHaveLength(1);
+  });
+
+  it('a lone anchor with nothing after it: itself, as before', async () => {
+    const s = stage();
+    const onHash = vi.fn();
+    const root = mount('# T\n\nLast text.\n\n<!-- id:last -->\n');
+    await enhance(root, { onHash });
+    const a = anchorOf(root, 'last');
+    ctxOf(root).nav.goTo(a);
+    expect(s.intoView).toEqual([[a, 'smooth']]);
+    expect(a.classList.contains('flash')).toBe(true);
+    expect(document.activeElement).toBe(a);
+    expect(onHash.mock.calls.map((c) => c[0])).toEqual(['last']);
+  });
+
+  it('goToHash with the anchor\'s id: the heading is revealed, brought up at once and flashed, not focused; no onHash', async () => {
+    const s = stage();
+    const onHash = vi.fn();
+    const root = mount(UNDER);
+    await enhance(root, { onHash });
+    const one = el(root, 'h2', 'one');
+    goToHash(root, 'one-a');
+    expect(s.intoView).toEqual([[one, 'auto']]);
+    expect(one.classList.contains('flash')).toBe(true);
+    expect(document.activeElement).not.toBe(one);
+    expect(anchorOf(root, 'one-a').classList.contains('flash')).toBe(false);
+    expect(onHash).not.toHaveBeenCalled();
+  });
+
+  it('initialHash at an anchor: the heading is brought to the top at once and pinned; no flash, no focus, no onHash', async () => {
+    const s = stage();
+    const onHash = vi.fn();
+    const root = mount('# T\n\n## One\n\nText.\n\n## Two\n\n<!-- id:two-a -->\n\nMore.\n');
+    await enhance(root, { onHash, initialHash: 'two-a' });
+    const two = el(root, 'h2', 'two');
+    expect(s.intoView).toEqual([[two, 'auto']]);
+    expect(two.classList.contains('flash')).toBe(false);
+    expect(document.activeElement).not.toBe(two);
+    expect(onHash).not.toHaveBeenCalled();
+    ctxOf(root).position.keep(() => undefined); // a relayout holds the pin on the heading
+    expect(s.intoView).toEqual([
+      [two, 'auto'],
+      [two, 'auto'],
+    ]);
+  });
+
+  it('initialHash at an anchor inside a folded section: the section is unfolded, and the heading is the place that is brought up', async () => {
+    const s = stage();
+    const root = mount('# T\n\n**Spec** · 2026-10-20 · Status: Draft\n\n## One\n\n<!-- id:one-a -->\n\nText.\n\n## Two\n\nMore.\n\n## Three\n\nEnd.\n');
+    await enhance(root, { initialHash: 'one-a', storageKey: 'k', storage: { snapshot: { [docKey('k', 'folds')]: '["one"]' } } });
+    expect(s.intoView).toEqual([[el(root, 'h2', 'one'), 'auto']]);
+    expect(el(root, 'h2', 'one').classList.contains('folded')).toBe(false); // the anchor is revealed, which opens the section
+  });
+
+  it('the Place seam answers the place of an element: a heading for its anchor, else the element itself', async () => {
+    stage();
+    const root = mount(UNDER);
+    await enhance(root);
+    const { nav } = ctxOf(root);
+    const place = placeOf(nav);
+    expect(place.spot(anchorOf(root, 'one-a'))).toBe(el(root, 'h2', 'one'));
+    expect(place.spot(el(root, 'h2', 'two'))).toBe(el(root, 'h2', 'two'));
+    const para = anchorOf(root, 'one-a').nextElementSibling as HTMLElement;
+    expect(place.spot(para)).toBe(para);
+  });
+
+  // The controls: a heading id, and a plain element, are their own place as before the change (green with and without it).
+  it('CONTROL: a heading id is its own place: goTo, goToHash and initialHash act on the heading itself', async () => {
+    const s = stage();
+    const onHash = vi.fn();
+    const root = mount(UNDER);
+    await enhance(root, { onHash, initialHash: 'two' });
+    const one = el(root, 'h2', 'one');
+    const two = el(root, 'h2', 'two');
+    expect(s.intoView).toEqual([[two, 'auto']]);
+    const { nav } = ctxOf(root);
+    nav.goTo(one);
+    expect(s.intoView.at(-1)).toEqual([one, 'smooth']);
+    expect(one.classList.contains('flash')).toBe(true);
+    expect(document.activeElement).toBe(one);
+    expect(onHash.mock.calls).toEqual([['one', { push: true, from: null }]]);
+    goToHash(root, 'two');
+    expect(s.intoView.at(-1)).toEqual([two, 'auto']);
+    expect(two.classList.contains('flash')).toBe(true);
+    expect(anchorOf(root, 'one-a').classList.contains('flash')).toBe(false);
+  });
+});
+
+/** The first element after `a` that is not a comment anchor. */
+function blockAfterAnchors(a: Element): HTMLElement {
+  let n = a.nextElementSibling;
+  while (n !== null && n.classList.contains('doc-anchor')) n = n.nextElementSibling;
+  if (n === null) throw new Error('nothing after the anchors');
+  return n as HTMLElement;
+}

@@ -16,7 +16,9 @@
 //                      come; before that it is found at the reading line (the reference's: 30% of the viewport's
 //                      height, at least 150 px), the last section heading above it.
 //   Landing            once every block is built (this feature is built last): `initialHash`, when given, wins: the
-//                      element it names (a heading id or a defined ID) is revealed and pinned at the top; otherwise
+//                      element it names (a heading id or a defined ID) is revealed, then its place (for a comment anchor,
+//                      its heading, else the block, list item or quote nav.ts's rule gives, placeOf(nav).spot), and the
+//                      place is pinned at the top; otherwise
 //                      the stored position, when one is checked good, is restored and pinned there. The pin is
 //                      applied again by the first relayout, once the bar is in the root and the sizes are measured.
 //                      Neither flashes nor takes the focus, as the reference's first landing did not.
@@ -125,9 +127,11 @@ export function build(ctx: FeatureContext): void {
 
   // ── landing: initialHash wins, else the stored position
   if (options.initialHash !== null) {
-    const target = nav.byId(options.initialHash);
-    if (target !== null) {
-      ctx.reveal(target);
+    const named = nav.byId(options.initialHash);
+    if (named !== null) {
+      const target = place.spot(named); // a comment anchor names its heading (nav.ts: the place of an element)
+      ctx.reveal(named); // the element named first (a section that holds an anchor is unfolded), then its place
+      if (target !== named) ctx.reveal(target); // does nothing once the instance is not live
       if (!ctx.live()) return;
       place.pin(() => {
         place.reach(target, false);

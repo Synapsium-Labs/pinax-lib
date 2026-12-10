@@ -8,16 +8,33 @@
 //                      an id, as an id lookup would answer. A document id wins over a defined ID of the same text. The
 //                      ids are Map keys, so `__proto__` or `toString` is never a lookup of the language's (RF1).
 //   nav.idOf(el)       the id a link to `el` names: its own document id, else the ID it defines, else null.
+//   The place of an element   the element a jump to `el` lands on, marks and focuses. Decided once, by the same walk
+//                      that reads the ids (before any chrome exists, so a control the library puts between a heading and
+//                      its anchor later never changes it), for each comment anchor (`span.doc-anchor`, render()'s
+//                      `<!-- id:X -->`, empty) the walk finds:
+//                      - the heading `h1`..`h6` directly before it: the previous element sibling, skipping other comment
+//                        anchors (a run of anchors under one heading all belong to it);
+//                      - else (a lone anchor) its parent when that is an `li` or a `blockquote`;
+//                      - else the block that follows it: the next element sibling, skipping comment anchors;
+//                      - else, with nothing after it, the anchor itself.
+//                      Any other element is its own place. No id is invented, written or removed: byId and idOf answer as
+//                      they always did, and what the host hears (`onHash`) is the id as written, the anchor's. A place that
+//                      has left the root since is not used (the element itself is). Everything below that moves, marks or
+//                      focuses (`goTo`, `goToHash`, and the landing at `initialHash`, position.ts, through
+//                      placeOf(nav).spot) acts on the place; what it reveals is the named element first (a section that
+//                      holds an anchor is unfolded, as a jump to the anchor always did) and then the place, when that is
+//                      another element (a heading is shown whatever else is folded), checking that the instance is
+//                      still live after each.
 //   nav.goTo(el, how)  go to `el` (push, focus and flash default true): note the place being left (the `from` token,
-//                      below), reveal `el` (reveal.ts), hold the bar (position.holdBar), bring it to the top of the
-//                      reading area (smoothly unless the reader asked for reduced motion or it is more than two
-//                      screens away; a jump made at once is pinned, below), flash it, focus it (with a journaled
-//                      tabindex="-1" when it takes no focus of its own), then tell the host
-//                      (`onHash(idOf(el), { push, from })`, LD7) when it has an id.
+//                      below), reveal `el`, then its place (reveal.ts), hold the bar (position.holdBar), bring it to the top
+//                      of the reading area (smoothly unless the reader asked for reduced motion or it is more than two
+//                      screens away, measured on the place; a jump made at once is pinned, below), flash it, focus it (with
+//                      a journaled tabindex="-1" when it takes no focus of its own), then tell the host
+//                      (`onHash(idOf(el), { push, from })`, LD7: the id of `el` itself, not of its place) when it has an id.
 //   nav.goToHash(id, from)  the host's history moved to an entry of this document (the export goToHash, routed by the
 //                      lifecycle): with a `from` token of the shape this library writes (checked like a stored position,
 //                      below, whoever made it), back to that place; otherwise to `id` when it names something here
-//                      (revealed, brought to the top at once and flashed, but not focused, as the reference's popstate
+//                      (`id`'s element revealed, then its place, brought to the top at once and flashed, but not focused, as the reference's popstate
 //                      did; an id that names nothing does nothing), or to the top for no id. It calls no onHash: the
 //                      host's history has moved already.
 //   one click listener on the root, delegated, for the document's links and the chrome's:
@@ -77,6 +94,7 @@
 //                      live(); env.scrollTo does too).
 //   barBottom()        the bottom of the bar in the viewport (0 without the bar, or with it hidden: `bar-hidden`).
 //   reach(el, smooth)  bring `el` to the top of the reading area, as goTo does (no pin, no flash, no focus).
+//   spot(el)           the place of `el` (above): what the landing at `initialHash` pin-reaches (it reveals `el`, then the place).
 // A `from` token is an anchor as JSON text: `{ "line", "offset", "y" }`. It is opaque to the host, and checked like a
 // stored position (checkAnchor) when it comes back: an object with `line` null, a data-line (`12` or `12-14`) or an
 // id of letters, digits, `_` and `-` (never a selector character) of at most TOKEN.line code units; `offset` and `y`
@@ -191,6 +209,8 @@ export interface Place {
   pin(apply: () => void): void;
   barBottom(): number;
   reach(el: Element, smooth: boolean): void;
+  /** The place of `el` (see the header): its heading for a comment anchor under one, else as the header says; `el` itself for any other. */
+  spot(el: Element): Element;
 }
 
 /** Each instance's place, by its navigation. */
@@ -251,6 +271,27 @@ function px(value: string): number | null {
   return m === null ? null : Number(m[1]);
 }
 
+/** True for a comment anchor: render()'s `<!-- id:X -->`, an empty `span.doc-anchor`. */
+function isAnchor(el: Element): boolean {
+  return el.localName === 'span' && el.classList.contains('doc-anchor');
+}
+
+/** The previous or next element sibling of `el` that is not a comment anchor. */
+function beyondAnchors(el: Element, step: 'previousElementSibling' | 'nextElementSibling'): Element | null {
+  let n = el[step];
+  while (n !== null && isAnchor(n)) n = n[step];
+  return n;
+}
+
+/** The place of the comment anchor `a` (see the header): its heading, else its list item or quote, else the block after it, else itself. */
+function anchorSpot(a: Element): Element {
+  const before = beyondAnchors(a, 'previousElementSibling');
+  if (before !== null && /^h[1-6]$/.test(before.localName)) return before;
+  const parent = a.parentElement;
+  if (parent !== null && (parent.localName === 'li' || parent.localName === 'blockquote')) return parent;
+  return beyondAnchors(a, 'nextElementSibling') ?? a;
+}
+
 /** Navigation and the position seam of one instance: reads the document's ids and lines now, and listens for clicks on the root. */
 export function createNavigation(args: NavArgs): Navigation {
   const { root, journal, host, env, index, reveal, live, operate, bar } = args;
@@ -258,11 +299,20 @@ export function createNavigation(args: NavArgs): Navigation {
   /** The document's ids and its blocks' lines, read once, before any chrome exists: the first element with each. */
   const ids = new Map<string, Element>();
   const lines = new Map<string, Element>();
+  /** The place of each comment anchor the walk finds, decided here (see the header), before any chrome exists. */
+  const spots = new Map<Element, Element>();
   for (const el of Array.from(root.querySelectorAll('[id], [data-line]'))) {
     if (!ids.has(el.id)) ids.set(el.id, el);
     const line = el.getAttribute('data-line');
     if (line !== null) lines.set(line, el); // a block inside one of the same lines (a quote's paragraph) wins
+    if (isAnchor(el)) spots.set(el, anchorSpot(el));
   }
+
+  /** The place of `el`: see the header. A place that left the root since is not one. */
+  const spot = (el: Element): Element => {
+    const at = spots.get(el);
+    return at !== undefined && root.contains(at) ? at : el;
+  };
 
   const byId = (id: string): Element | null => {
     if (id === '') return null;
@@ -500,18 +550,20 @@ export function createNavigation(args: NavArgs): Navigation {
     if (!root.contains(el)) return;
     const push = how.push ?? true;
     const focus = how.focus ?? true;
-    const id = idOf(el);
+    const id = idOf(el); // of `el` itself: what the host hears is the id as written, not the place's
+    const at = spot(el);
     // The place being left, measured before anything moves; only for a host that hears it.
     const from = id !== null && host.present.has('onHash') ? tokenOf(anchor()) : null;
     reveal(el); // does nothing once the instance is not live
+    if (at !== el) reveal(at); // so neither does this, after a revealer that destroyed it
     if (!live()) return; // destroyed before, or by a revealer (which may call the host)
     holdBar();
-    const far = Math.abs(el.getBoundingClientRect().top) > env.viewport().h * 2;
-    jump(el, !(env.reducedMotion() || far));
-    if (how.flash ?? true) flash(el);
+    const far = Math.abs(at.getBoundingClientRect().top) > env.viewport().h * 2;
+    jump(at, !(env.reducedMotion() || far));
+    if (how.flash ?? true) flash(at);
     if (focus) {
-      if (!focusable(el)) journal.setAttribute(el, 'tabindex', '-1');
-      (el as HTMLElement).focus({ preventScroll: true });
+      if (!focusable(at)) journal.setAttribute(at, 'tabindex', '-1');
+      (at as HTMLElement).focus({ preventScroll: true });
     }
     if (id !== null) host.onHash(id, { push, from });
   };
@@ -531,9 +583,11 @@ export function createNavigation(args: NavArgs): Navigation {
       env.scrollTo(0);
       return;
     }
-    const target = byId(id);
-    if (target === null) return;
-    reveal(target);
+    const named = byId(id);
+    if (named === null) return;
+    const target = spot(named);
+    reveal(named);
+    if (target !== named) reveal(target); // does nothing once the instance is not live
     if (!live()) return;
     holdBar();
     jump(target, false);
@@ -565,6 +619,6 @@ export function createNavigation(args: NavArgs): Navigation {
     barHeld: (): boolean => env.now() < heldUntil,
   });
   const nav: Nav = Object.freeze({ byId, idOf, goTo, goToHash });
-  (places ??= new WeakMap()).set(nav, Object.freeze({ anchor, restore, pin, barBottom, reach }));
+  (places ??= new WeakMap()).set(nav, Object.freeze({ anchor, restore, pin, barBottom, reach, spot }));
   return Object.freeze({ nav, position });
 }

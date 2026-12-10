@@ -264,6 +264,46 @@
 [data-docreader-root][data-docreader-root]:not(i) h4 { font-family: var(--sans); font-size: calc(.84 * var(--rem)); font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-muted); margin-top: 1.8em; margin-bottom: .5em; }
 [data-docreader-root][data-docreader-root]:not(i) h5,
 [data-docreader-root][data-docreader-root]:not(i) h6 { font-family: var(--sans); font-size: calc(.9 * var(--rem)); }
+/* A comment anchor (render()'s `<!-- id:X -->`, an empty span) written under a heading is that heading's place. The browser's own
+   fragment scroll (location.hash, scrollIntoView() on the anchor, no call into the library) puts the anchor, not the heading, at the
+   `[id]` margin above, which would leave the heading above the window: so the anchor carries that margin plus the heading's own box
+   above it, as the heading rules here set it: its border-top, padding-top, one line and margin-bottom, all in the heading's em or
+   `--rem`, per level (the phone width and the sans face change h2's and h3's size; a numbered h2 whose number sits on its own line,
+   below 900px or below 1020px when wide, is one such line taller). The first three anchors of a run are matched, each directly after
+   the heading or after one control of the library (a fold note) that sits between them; written as the anchor after any of those six
+   shapes, since a later sibling form (`~`) would also match a lone anchor further down the section. Known misses: a heading of more
+   than one line lands that much above; the first h2 after the byline (no border or padding), an In short h2, and an anchor right
+   after the title (the byline and facts between) are not the box measured here. */
+[data-docreader-root][data-docreader-root]:not(i) :is(h1, h1 + [data-docreader-chrome], h1 + .doc-anchor, h1 + [data-docreader-chrome] + .doc-anchor, h1 + .doc-anchor + .doc-anchor, h1 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1.6 * clamp(calc(2.05 * var(--rem)), calc(1.3 * var(--rem)) + 2.6vw, calc(3.05 * var(--rem)))); }
+[data-docreader-root][data-docreader-root]:not(i) :is(h2, h2 + [data-docreader-chrome], h2 + .doc-anchor, h2 + [data-docreader-chrome] + .doc-anchor, h2 + .doc-anchor + .doc-anchor, h2 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 4.2444 * var(--rem)); }
+[data-docreader-root][data-docreader-root]:not(i) :is(h3, h3 + [data-docreader-chrome], h3 + .doc-anchor, h3 + [data-docreader-chrome] + .doc-anchor, h3 + .doc-anchor + .doc-anchor, h3 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 2.268 * var(--rem)); }
+[data-docreader-root][data-docreader-root]:not(i) :is(h4, h4 + [data-docreader-chrome], h4 + .doc-anchor, h4 + [data-docreader-chrome] + .doc-anchor, h4 + .doc-anchor + .doc-anchor, h4 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1.512 * var(--rem)); }
+[data-docreader-root][data-docreader-root]:not(i) :is(h5, h5 + [data-docreader-chrome], h5 + .doc-anchor, h5 + [data-docreader-chrome] + .doc-anchor, h5 + .doc-anchor + .doc-anchor, h5 + [data-docreader-chrome] + .doc-anchor + .doc-anchor, h6, h6 + [data-docreader-chrome], h6 + .doc-anchor, h6 + [data-docreader-chrome] + .doc-anchor, h6 + .doc-anchor + .doc-anchor, h6 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1.92 * var(--rem)); }
+@media (max-width: 700px) {
+  [data-docreader-root][data-docreader-root]:not(i) :is(h2, h2 + [data-docreader-chrome], h2 + .doc-anchor, h2 + [data-docreader-chrome] + .doc-anchor, h2 + .doc-anchor + .doc-anchor, h2 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 3.7204 * var(--rem)); }
+  [data-docreader-root][data-docreader-root]:not(i) :is(h3, h3 + [data-docreader-chrome], h3 + .doc-anchor, h3 + [data-docreader-chrome] + .doc-anchor, h3 + .doc-anchor + .doc-anchor, h3 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 2.088 * var(--rem)); }
+}
+[data-docreader-root][data-docreader-root]:not(i)[data-font="sans"] :is(h2, h2 + [data-docreader-chrome], h2 + .doc-anchor, h2 + [data-docreader-chrome] + .doc-anchor, h2 + .doc-anchor + .doc-anchor, h2 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 3.93 * var(--rem)); }
+[data-docreader-root][data-docreader-root]:not(i)[data-font="sans"] :is(h3, h3 + [data-docreader-chrome], h3 + .doc-anchor, h3 + [data-docreader-chrome] + .doc-anchor, h3 + .doc-anchor + .doc-anchor, h3 + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 2.106 * var(--rem)); }
+/* a numbered h2 whose number is on its own line: 1.17 --rem more (the number's .78 --rem line and its .5em margin); at the media conditions of `h2 .sec-no` above */
+@media (max-width: 899px) {
+  [data-docreader-root][data-docreader-root]:not(i) :is(h2:has(> .sec-no), h2:has(> .sec-no) + [data-docreader-chrome], h2:has(> .sec-no) + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor, h2:has(> .sec-no) + .doc-anchor + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 5.4144 * var(--rem)); }
+}
+@media (max-width: 700px) {
+  [data-docreader-root][data-docreader-root]:not(i) :is(h2:has(> .sec-no), h2:has(> .sec-no) + [data-docreader-chrome], h2:has(> .sec-no) + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor, h2:has(> .sec-no) + .doc-anchor + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 4.8904 * var(--rem)); }
+}
+@media (max-width: 899px) {
+  [data-docreader-root][data-docreader-root]:not(i)[data-font="sans"] :is(h2:has(> .sec-no), h2:has(> .sec-no) + [data-docreader-chrome], h2:has(> .sec-no) + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor, h2:has(> .sec-no) + .doc-anchor + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 5.1 * var(--rem)); }
+}
+@media (max-width: 1019px) {
+  [data-docreader-root][data-docreader-root]:not(i)[data-width="wide"] :is(h2:has(> .sec-no), h2:has(> .sec-no) + [data-docreader-chrome], h2:has(> .sec-no) + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor, h2:has(> .sec-no) + .doc-anchor + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 5.4144 * var(--rem)); }
+}
+@media (max-width: 700px) {
+  [data-docreader-root][data-docreader-root]:not(i)[data-width="wide"] :is(h2:has(> .sec-no), h2:has(> .sec-no) + [data-docreader-chrome], h2:has(> .sec-no) + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor, h2:has(> .sec-no) + .doc-anchor + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 4.8904 * var(--rem)); }
+}
+@media (max-width: 1019px) {
+  [data-docreader-root][data-docreader-root]:not(i)[data-width="wide"][data-font="sans"] :is(h2:has(> .sec-no), h2:has(> .sec-no) + [data-docreader-chrome], h2:has(> .sec-no) + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor, h2:has(> .sec-no) + .doc-anchor + .doc-anchor, h2:has(> .sec-no) + [data-docreader-chrome] + .doc-anchor + .doc-anchor) + .doc-anchor { scroll-margin-top: calc(var(--bar-h) + 14px + 1px + 5.1 * var(--rem)); }
+}
 /* section numbers hang in the margin like a book's; inline on narrow screens */
 [data-docreader-root] h2 .sec-no { position: absolute; right: calc(100% + 22px); top: 1.02em; font-family: var(--sans); font-size: calc(.9 * var(--rem)); font-weight: 600; color: var(--accent); font-variant-numeric: lining-nums tabular-nums; letter-spacing: .02em; line-height: 1; white-space: nowrap; }
 [data-docreader-root] h2 .sec-no::before { content: "§ "; font-weight: 400; }
