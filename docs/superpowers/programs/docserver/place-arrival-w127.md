@@ -47,4 +47,6 @@ What the programme ledger should learn from this landing, for the coordinator to
   - No render golden moved.
   - Five layout snapshots moved by one line each, by the coordinator's ruling (option A, no deviation number): `nav/names` in the default layout and in classic, editorial, review and guided. That case opens at `initialHash` and its scope lists `flash`, so its opening h2 now carries the opening mark.
   - The case is hostile, and its `.md` and options are unchanged.
-- **Measurement.** Every browser run is local Chromium only: WebKit cannot launch on the worker box, and the hosted CI runs both engines.
+- **Measurement.**
+  - Browser runs were local Chromium, because WebKit cannot launch on the worker box directly. The hosted CI runs both engines.
+  - The exception is the fix round of part 5. The first hosted run was red on both WebKit legs, because WebKit sends the window's `blur` before the link's `focusout` and Chromium sends them the other way round. That case was then measured in WebKit locally, in the official Playwright container. The order proved stable in each engine, and the case now holds each engine to its own order. The rows are in `part-5.md`.

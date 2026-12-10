@@ -2,9 +2,12 @@
 // the sealed frame with `./host`; its onLink adapter raises a modal `<dialog>` (a sheet) and its Cancel closes it and gives
 // focus back to the frame (`iframe.focus()`), as a host's sheet does.
 //
-// What a browser does, measured (Chromium): Enter on a focused link in the frame sends the click (detail 0) to the host's
-// onLink; the sheet opens, and the frame sees `focusout` of the link with no related target and then the window's `blur`
-// (about 5 ms after Enter); after Cancel the window's `focus` comes and the frame's active element is its body. The wanted
+// What a browser does, measured: Enter on a focused link in the frame sends the click (detail 0) to the host's onLink; the
+// sheet opens, and the frame sees `focusout` of the link with no related target and the window's `blur` (about 5 ms after
+// Enter); after Cancel the window's `focus` comes and the frame's active element is its body. The order of those two differs
+// by engine and is stable in each: Chromium sends the focusout first, WebKit the window's blur first (its pointer control shows
+// the same order). Measured with this file alone three times and once beside a loaded run, in each engine; the hosted WebKit
+// legs gave the same order. The feature does not depend on it: it acts at the window's focus. The wanted
 // end: the link is the active element again, the frame's scroll position as the reader left it.
 //
 //   - keyboard (Tab to the link, Enter): the link is the active element after the give-back, the scroll position unchanged
@@ -37,6 +40,12 @@ const filler = (n: number): string[] =>
 const DOC = ['# Links', '', '**Spec** · 2026-10-20 · Status: Draft', '', ...filler(30), 'Read [the outside page](https://example.test/out) now, or [another](https://example.test/other).', '', ...filler(60)].join('\n');
 
 const LINK = 'a[href="https://example.test/out"]';
+
+/** The events the frame sees after Enter on the link, in each engine's order (header). */
+const ENTER_ORDER: Readonly<Record<BrowserName, readonly string[]>> = {
+  chromium: ['focusout', 'window blur'],
+  webkit: ['window blur', 'focusout'],
+};
 const OTHER = 'a[href="https://example.test/other"]';
 
 async function until(fn: () => Promise<boolean>, label: string, capMs = 15_000): Promise<void> {
@@ -117,8 +126,9 @@ describeBrowsers((browser: BrowserName) => {
       await until(async () => (await sheetOpen(host)) && (await seen(host)).slice(enter).some((e) => e.type === 'window blur'), 'the sheet is open and the frame lost the window focus');
       expect(await clicks(host)).toBe(1);
       const afterEnter = (await seen(host)).slice(enter);
-      expect(afterEnter.map((e) => e.type)).toEqual(['focusout', 'window blur']);
-      expect(afterEnter[0]).toMatchObject({ target: 'a[https://example.test/out]', related: 'null' }); // focusout with no related target
+      // Both events, each once, in the order each engine gives (measured stable: see the header).
+      expect(afterEnter.map((e) => e.type)).toEqual(ENTER_ORDER[browser]);
+      expect(afterEnter.find((e) => e.type === 'focusout')).toMatchObject({ target: 'a[https://example.test/out]', related: 'null' }); // focusout with no related target
       expect(await active(host)).toBe('body'); // the engine took the focus off the link
       await host.frame().evaluate(() => window.scrollBy(0, 1500)); // away from the link: a focus that scrolls shows
       const y = await scrollY(host);

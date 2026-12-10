@@ -28,3 +28,23 @@ The browser cases are red, as designed, in rows A1 (the pointer control loses it
 | R1 | a second activation replaces the first (its window subscription is cancelled when the second is remembered) | In src/enhance/nav.ts, in `remember`, delete the first line `forget();` | Red: unit: 1 failed; first: a second keyboard activation replaces the first: only the latest link is focused; browser: green (4 passed, 4 skipped) |
 | E1 | env.onFocus listens for the window's focus | In src/enhance/env.ts, replace `onFocus: (fn) => listen('focus', fn),` with `onFocus: (fn) => listen('blur', fn),` | Red: unit: 8 failed; first: a keyboard activation the host takes: at the window's next focus the link is the active element again, focused without scrolling; browser: 1 failed; first: chromium > Enter on a link the host took: after the sheet is cancelled and the host gives focus back, the link is the active element, the scroll position unchanged |
 | E2 | env.onFocus runs inside an operation and is cancelled at teardown (through listen) | In src/enhance/env.ts, replace `onFocus: (fn) => listen('focus', fn),` with a bare `view?.addEventListener('focus', fn)` that is never tracked or cancelled | Red: unit: 1 failed; first: env: the root's window behind one module (RF5) > onScroll, onResize, onPrint, onPageHide and onFocus listen on the window inside operations, and destroy removes them; browser: green (4 passed, 4 skipped) |
+
+## The fix round: the order of the two events after Enter, by engine
+
+The first hosted run was red on both WebKit legs at one assertion: after Enter the case expected `focusout` and then the window's `blur`, and WebKit gave the window's `blur` first. Chromium gives the other order. The order is a property of each engine, not of timing:
+
+- WebKit was run locally in the official Playwright container matching this repository's `playwright-core`, 1.63.0. It gave the window's `blur` first in the keyboard case in every run: three times with the file alone, and once beside a loaded unit run. Its pointer control showed the same order.
+- Chromium gave `focusout` first in every run, with the same three alone and one loaded.
+- The hosted WebKit legs gave WebKit's order on both Node versions.
+
+The case now holds each engine to its own order (`ENTER_ORDER`). It still checks that the link's `focusout` has no related target and that the active element is the body before the give-back. The feature acts at the window's `focus` and does not depend on the order. In WebKit the keyboard case is green: the link is the active element after the give-back, and the scroll position is unchanged (3933 before and after).
+
+WebKit browser column, measured in the container in the same way as the rows above: the file's bytes saved and their sha256 taken, the edit applied once, the frame rebuilt, the file restored and its sha256 checked.
+
+| Row | WebKit result |
+|---|---|
+| A1 | Red: 1 failed; the pointer control (a mouse click on the link: the active element is the body after the give-back) |
+| P1 | Red: 1 failed; the keyboard case (the scroll position changed) |
+| E1 | Red: 1 failed; the keyboard case (the link is not the active element after the give-back) |
+
+The other rows are held by their unit cases, as in Chromium.
