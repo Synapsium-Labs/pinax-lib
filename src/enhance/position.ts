@@ -21,7 +21,11 @@
 //                      place is pinned at the top; otherwise
 //                      the stored position, when one is checked good, is restored and pinned there. The pin is
 //                      applied again by the first relayout, once the bar is in the root and the sizes are measured.
-//                      Neither flashes nor takes the focus, as the reference's first landing did not.
+//                      The landing at `initialHash` marks its place once, with the flash of a jump (placeOf(nav).flash: the
+//                      class `flash`, off after FLASH_MS), so a reader who opens a link sees where it points; this departs from
+//                      the reference, whose first landing did not flash. It takes no focus, tells the host nothing (no
+//                      onHash), holds no bar, and leaves the pin and the reading position as they were. No `initialHash`,
+//                      one that names nothing, and the landing at the stored position mark nothing.
 //   The position       with a position key (options.posKey, which defaults to storageKey): read during startup (state,
 //                      `<namespace>:pos:<posKey>`), and written behind as the reader's place (placeOf's anchor) when
 //                      scrolling has stopped for SAVE_MS and when the page is hidden, unless it is the place already
@@ -136,6 +140,7 @@ export function build(ctx: FeatureContext): void {
       place.pin(() => {
         place.reach(target, false);
       });
+      place.flash(target); // one mark at the opening: a goto sent at the frame's ready does not start it again while it is still on (nav.ts goToHash)
     }
   } else if (stored !== null) {
     place.pin(() => {

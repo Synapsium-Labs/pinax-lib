@@ -36,7 +36,11 @@
 //                      below, whoever made it), back to that place; otherwise to `id` when it names something here
 //                      (`id`'s element revealed, then its place, brought to the top at once and flashed, but not focused, as the reference's popstate
 //                      did; an id that names nothing does nothing), or to the top for no id. It calls no onHash: the
-//                      host's history has moved already.
+//                      host's history has moved already. One mark, never two in sequence: when the place's flash is still
+//                      on (its own timer, kept by this instance, has not fired: the landing at `initialHash` and any jump
+//                      that flashes start one; the flash of the changes stepper, a feature's own, is another and does not count) the
+//                      flash is not restarted, while the jump itself (reveal, pin, reach) runs as ever. goTo, an in-frame
+//                      link or `j` and `k`, restarts a flash that is on, as it always did.
 //   one click listener on the root, delegated, for the document's links and the chrome's:
 //                      - a link whose href starts with `#`, clicked with the main button and no modifier, goes to its
 //                        target through goTo with push true, when byId finds one;
@@ -95,6 +99,8 @@
 //   barBottom()        the bottom of the bar in the viewport (0 without the bar, or with it hidden: `bar-hidden`).
 //   reach(el, smooth)  bring `el` to the top of the reading area, as goTo does (no pin, no flash, no focus).
 //   spot(el)           the place of `el` (above): what the landing at `initialHash` pin-reaches (it reveals `el`, then the place).
+//   flash(el)          the flash of a jump on `el` (the landing at `initialHash` marks its place with it, once; goTo and goToHash
+//                      use the same one, below).
 // A `from` token is an anchor as JSON text: `{ "line", "offset", "y" }`. It is opaque to the host, and checked like a
 // stored position (checkAnchor) when it comes back: an object with `line` null, a data-line (`12` or `12-14`) or an
 // id of letters, digits, `_` and `-` (never a selector character) of at most TOKEN.line code units; `offset` and `y`
@@ -211,6 +217,8 @@ export interface Place {
   reach(el: Element, smooth: boolean): void;
   /** The place of `el` (see the header): its heading for a comment anchor under one, else as the header says; `el` itself for any other. */
   spot(el: Element): Element;
+  /** Mark `el` with the flash of a jump (the class `flash`, off after FLASH_MS; a mark that is on starts again). Takes no focus, tells no host. */
+  flash(el: Element): void;
 }
 
 /** Each instance's place, by its navigation. */
@@ -519,8 +527,14 @@ export function createNavigation(args: NavArgs): Navigation {
   };
 
   // ── the flash
-  const flashes = new WeakMap<Element, Cancel>();
-  const flash = (el: Element): void => {
+  /** The flashes of this instance that are on: the element's timer, which takes the class off at FLASH_MS (and leaves this map). */
+  const flashes = new Map<Element, Cancel>();
+  /**
+   * Flash `el`: the class `flash`, taken off after FLASH_MS. A flash that is on starts again, unless `keep` (a jump the
+   * host asked for, goToHash, to a place that is already marked: one mark, never two in sequence).
+   */
+  const flash = (el: Element, keep = false): void => {
+    if (keep && flashes.has(el)) return;
     flashes.get(el)?.();
     journal.toggleClass(el, 'flash', false);
     void (el as HTMLElement).offsetWidth; // a style recalc between the two, so the animation starts again
@@ -528,6 +542,7 @@ export function createNavigation(args: NavArgs): Navigation {
     flashes.set(
       el,
       env.timeout(() => {
+        flashes.delete(el);
         journal.toggleClass(el, 'flash', false);
       }, FLASH_MS),
     );
@@ -591,7 +606,7 @@ export function createNavigation(args: NavArgs): Navigation {
     if (!live()) return;
     holdBar();
     jump(target, false);
-    flash(target);
+    flash(target, true); // not again while the landing's (or an earlier jump's) mark is still on
   };
 
   journal.listen(root, 'click', (event) => {
@@ -619,6 +634,6 @@ export function createNavigation(args: NavArgs): Navigation {
     barHeld: (): boolean => env.now() < heldUntil,
   });
   const nav: Nav = Object.freeze({ byId, idOf, goTo, goToHash });
-  (places ??= new WeakMap()).set(nav, Object.freeze({ anchor, restore, pin, barBottom, reach, spot }));
+  (places ??= new WeakMap()).set(nav, Object.freeze({ anchor, restore, pin, barBottom, reach, spot, flash: (el: Element): void => flash(el) }));
   return Object.freeze({ nav, position });
 }

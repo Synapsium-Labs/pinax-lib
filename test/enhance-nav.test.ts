@@ -369,7 +369,7 @@ describe('the delegated click (LD7)', () => {
 });
 
 describe('initialHash and the stored position (LD7, LD8)', () => {
-  it('initialHash resolves a heading id: its fold opened, brought to the top at once and pinned; no flash, no focus, no onHash', async () => {
+  it('initialHash resolves a heading id: its fold opened, brought to the top at once and pinned, and marked once (the wave 127 mark); no focus, no onHash', async () => {
     const s = stage();
     const onHash = vi.fn();
     const root = mount();
@@ -377,7 +377,7 @@ describe('initialHash and the stored position (LD7, LD8)', () => {
     await enhance(root, { onHash, initialHash: 'details', storageKey: 'k', storage: { snapshot: { [docKey('k', 'folds')]: '["2-design"]' } } });
     expect(el(root, 'h2', '2-design').classList.contains('folded')).toBe(false); // the section it sits in unfolded
     expect(s.intoView).toEqual([[details(), 'auto']]);
-    expect(details().classList.contains('flash')).toBe(false);
+    expect(details().classList.contains('flash')).toBe(true); // the mark at the opening hash
     expect(document.activeElement).not.toBe(details());
     expect(onHash).not.toHaveBeenCalled();
     ctxOf(root).position.keep(() => undefined); // a relayout holds the pin
@@ -1861,14 +1861,14 @@ describe('the place of a comment anchor (wave 127, part 2)', () => {
     expect(onHash).not.toHaveBeenCalled();
   });
 
-  it('initialHash at an anchor: the heading is brought to the top at once and pinned; no flash, no focus, no onHash', async () => {
+  it('initialHash at an anchor: the heading is brought to the top at once and pinned, and marked once (the wave 127 mark); no focus, no onHash', async () => {
     const s = stage();
     const onHash = vi.fn();
     const root = mount('# T\n\n## One\n\nText.\n\n## Two\n\n<!-- id:two-a -->\n\nMore.\n');
     await enhance(root, { onHash, initialHash: 'two-a' });
     const two = el(root, 'h2', 'two');
     expect(s.intoView).toEqual([[two, 'auto']]);
-    expect(two.classList.contains('flash')).toBe(false);
+    expect(two.classList.contains('flash')).toBe(true);
     expect(document.activeElement).not.toBe(two);
     expect(onHash).not.toHaveBeenCalled();
     ctxOf(root).position.keep(() => undefined); // a relayout holds the pin on the heading
@@ -1927,3 +1927,147 @@ function blockAfterAnchors(a: Element): HTMLElement {
   if (n === null) throw new Error('nothing after the anchors');
   return n as HTMLElement;
 }
+
+describe('a mark at the opening hash (wave 127, part 1)', () => {
+  const anchorOf1 = (root: Element, id: string): HTMLElement => {
+    const found = Array.from(root.querySelectorAll('span.doc-anchor')).find((a) => a.id === id);
+    if (found === undefined) throw new Error(`no anchor ${id}`);
+    return found as HTMLElement;
+  };
+
+  const UNDER1 = '# T\n\n## One\n\n<!-- id:one-a -->\n\nText of one.\n\n## Two\n\nText of two.\n';
+
+  /** The class changes of `target`, as the page's observer reports them (read after a microtask). */
+  async function classChanges(target: Element, act: () => void): Promise<number> {
+    const seen: MutationRecord[] = [];
+    const watch = new MutationObserver((records) => void seen.push(...records));
+    watch.observe(target, { attributes: true, attributeFilter: ['class'] });
+    act();
+    await Promise.resolve();
+    seen.push(...watch.takeRecords());
+    watch.disconnect();
+    return seen.length;
+  }
+
+  it('opening at a heading id flashes it once: the class is on after the landing and goes after FLASH_MS', async () => {
+    stage();
+    const t = timers();
+    const root = mount();
+    await enhance(root, { initialHash: 'details' });
+    const details = el(root, 'h3', 'details');
+    expect(details.classList.contains('flash')).toBe(true);
+    expect(t.delays().filter((ms) => ms === FLASH_MS)).toHaveLength(1);
+    t.run(FLASH_MS - 1);
+    expect(details.classList.contains('flash')).toBe(true);
+    t.run(FLASH_MS);
+    expect(details.classList.contains('flash')).toBe(false);
+    expect(Array.from(root.querySelectorAll('.flash'))).toEqual([]);
+  });
+
+  it('opening at a comment anchor flashes its heading (its place), not the anchor', async () => {
+    stage();
+    const root = mount(UNDER1);
+    await enhance(root, { initialHash: 'one-a' });
+    expect(el(root, 'h2', 'one').classList.contains('flash')).toBe(true);
+    expect(anchorOf1(root, 'one-a').classList.contains('flash')).toBe(false);
+    expect(Array.from(root.querySelectorAll('.flash'))).toHaveLength(1);
+  });
+
+  it('the landing takes no focus, tells the host nothing, holds no bar and moves no pin rule', async () => {
+    const s = stage();
+    const onHash = vi.fn();
+    const root = mount();
+    const before = document.activeElement;
+    await enhance(root, { onHash, initialHash: 'details' });
+    const details = el(root, 'h3', 'details');
+    expect(details.classList.contains('flash')).toBe(true);
+    expect(document.activeElement).toBe(before);
+    expect(details.hasAttribute('tabindex')).toBe(false);
+    expect(onHash).not.toHaveBeenCalled();
+    expect(ctxOf(root).position.barHeld()).toBe(false);
+    expect(s.intoView).toEqual([[details, 'auto']]); // pinned at once, as before
+    ctxOf(root).position.keep(() => undefined);
+    expect(s.intoView).toHaveLength(2); // and held by the next relayout
+  });
+
+  // CONTROLS: nothing is marked.
+  it('CONTROL: no initialHash, an initialHash that names nothing, and the stored position\'s landing mark nothing', async () => {
+    stage();
+    const pos = JSON.stringify({ line: '30-30', offset: 50, y: 4000 });
+    for (const options of [{}, { initialHash: 'nowhere' }, { initialHash: '' }, { storageKey: 'k', storage: { snapshot: { [posKeyOf('k')]: pos } } }]) {
+      const root = mount();
+      await enhance(root, options);
+      expect(Array.from(root.querySelectorAll('.flash')), JSON.stringify(options)).toEqual([]);
+      await destroyEnhancement(root);
+    }
+  });
+
+  it('a goToHash to the same place while its flash is on does not restart it; the jump still runs; the flash still ends by its one timer', async () => {
+    const s = stage();
+    const t = timers();
+    const root = mount();
+    await enhance(root, { initialHash: 'details' });
+    const details = el(root, 'h3', 'details');
+    expect(details.classList.contains('flash')).toBe(true);
+    const intoView = s.intoView.length;
+    t.run(FLASH_MS - 1);
+    const changes = await classChanges(details, () => goToHash(root, 'details'));
+    expect(changes).toBe(0); // the class was not taken off and put on again
+    expect(s.intoView.length).toBe(intoView + 1); // the jump itself ran
+    expect(t.delays().filter((ms) => ms === FLASH_MS)).toHaveLength(1); // no second timer
+    expect(details.classList.contains('flash')).toBe(true);
+    t.run(FLASH_MS);
+    expect(details.classList.contains('flash')).toBe(false); // the first flash's end
+  });
+
+  it('a goToHash to a place whose flash has ended flashes it anew; one to another place flashes that', async () => {
+    stage();
+    const t = timers();
+    const root = mount();
+    await enhance(root, { initialHash: 'details' });
+    const details = el(root, 'h3', 'details');
+    const plan = el(root, 'h2', '3-plan');
+    goToHash(root, '3-plan'); // another place: flashed though the first one's flash is on
+    expect(plan.classList.contains('flash')).toBe(true);
+    t.run(FLASH_MS);
+    expect(details.classList.contains('flash')).toBe(false);
+    expect(plan.classList.contains('flash')).toBe(false);
+    goToHash(root, 'details'); // after its flash ended
+    expect(details.classList.contains('flash')).toBe(true);
+    expect(t.delays().filter((ms) => ms === FLASH_MS)).toHaveLength(1);
+    t.run(FLASH_MS);
+    expect(details.classList.contains('flash')).toBe(false);
+  });
+
+  it('a goToHash to an anchor whose heading is flashing does not restart it either (the place decides)', async () => {
+    stage();
+    const root = mount(UNDER1);
+    await enhance(root, { initialHash: 'one-a' });
+    const one = el(root, 'h2', 'one');
+    expect(await classChanges(one, () => goToHash(root, 'one-a'))).toBe(0);
+    expect(await classChanges(one, () => goToHash(root, 'one'))).toBe(0);
+  });
+
+  it('CONTROL: goTo still restarts a flash that is on (an in-document link, j and k)', async () => {
+    stage();
+    const t = timers();
+    const root = mount();
+    await enhance(root);
+    const details = el(root, 'h3', 'details');
+    ctxOf(root).nav.goTo(details, { focus: false }); // a flash is on
+    expect(details.classList.contains('flash')).toBe(true);
+    const changes = await classChanges(details, () => ctxOf(root).nav.goTo(details, { focus: false }));
+    expect(changes).toBeGreaterThanOrEqual(2); // off, then on
+    expect(details.classList.contains('flash')).toBe(true);
+    expect(t.delays().filter((ms) => ms === FLASH_MS)).toHaveLength(1); // the first one's timer went
+  });
+
+  it('the flash of the changes stepper is not this one: a block with that class and no flash of nav.ts is flashed by goToHash', async () => {
+    stage();
+    const root = mount();
+    await enhance(root);
+    const details = el(root, 'h3', 'details');
+    details.classList.add('flash'); // the class alone, as another feature's flash leaves it
+    expect(await classChanges(details, () => goToHash(root, 'details'))).toBeGreaterThanOrEqual(2);
+  });
+});

@@ -7,8 +7,10 @@
 //
 // (a) and (c) go through the library (the landing and goTo, which use the heading as the place); (b) is the stylesheet's
 // scroll margin on an anchor that follows a heading, with or without the library's chrome between them.
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 import type { Page } from 'playwright-core';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import { closeBrowsers, describeBrowsers, openDoc } from './harness.js';
 
 /** 30 sections, each a heading, its comment anchor, and two paragraphs; a link to goal 20 in the first. */
@@ -310,4 +312,95 @@ describeBrowsers((browser) => {
       }
     });
   }
+});
+
+// ── the mark at the opening hash (wave 127, part 1)
+//
+// A page opened with `initialHash` shows the heading's mark at once and not two seconds later; and a `goto` command sent
+// shortly after the opening (what a host does at the frame's ready) to the same place does not start the mark again: one
+// class addition on the heading, gone FLASH_MS after it came. The public entry is bundled on its own and evaluated in the
+// page after it loaded (as nav.test.ts does), so the mark is observed from the first moment of enhance().
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const ENTRY = [
+  "import { enhance, runEnhancementCommand } from './src/enhance/index.ts';",
+  '(window as unknown as { __mark: unknown }).__mark = { enhance, runEnhancementCommand };',
+].join('\n');
+let script = '';
+beforeAll(async () => {
+  const r = await build({
+    stdin: { contents: ENTRY, resolveDir: ROOT, sourcefile: 'mark-entry.ts', loader: 'ts' },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    platform: 'browser',
+    target: 'es2022',
+    logLevel: 'silent',
+  });
+  script = r.outputFiles[0]?.text ?? '';
+});
+
+interface MarkWin {
+  __mark: { enhance(root: HTMLElement, options?: unknown): Promise<void>; runEnhancementCommand(root: HTMLElement, name: string, args?: { id: string }): boolean };
+}
+
+describeBrowsers((browser) => {
+  it('opening at initialHash goal-20 shows the mark (a background that is not transparent) at once, and none after the flash is over', async () => {
+    const doc = await openDoc(DOC, {}, { browser, viewport: { width: 1280, height: 800 }, csp: 'strict', enhance: false });
+    try {
+      await doc.page.evaluate(script);
+      const first = await doc.page.evaluate(async () => {
+        const root = document.querySelector('main[data-harness-root]') as HTMLElement;
+        await (window as unknown as MarkWin).__mark.enhance(root, { initialHash: 'goal-20' });
+        const h = document.getElementById('goal-20') as HTMLElement;
+        return { cls: h.classList.contains('flash'), bg: getComputedStyle(h).backgroundColor };
+      });
+      record('opening mark', first);
+      expect(first.cls).toBe(true);
+      expect(first.bg).not.toBe('rgba(0, 0, 0, 0)');
+      expect(first.bg).not.toBe('transparent');
+      await doc.page.waitForTimeout(2300);
+      const later = await doc.page.evaluate(() => {
+        const h = document.getElementById('goal-20') as HTMLElement;
+        return { cls: h.classList.contains('flash'), bg: getComputedStyle(h).backgroundColor };
+      });
+      record('after the flash', later);
+      expect(later.cls).toBe(false);
+      expect(later.bg === 'rgba(0, 0, 0, 0)' || later.bg === 'transparent').toBe(true);
+    } finally {
+      await doc.close();
+    }
+  });
+
+  it('a goto to the same place 100 ms after the opening adds the class once, and it is gone FLASH_MS after it came', async () => {
+    const doc = await openDoc(DOC, {}, { browser, viewport: { width: 1280, height: 800 }, csp: 'strict', enhance: false });
+    try {
+      await doc.page.evaluate(script);
+      const r = await doc.page.evaluate(async () => {
+        const w = window as unknown as MarkWin;
+        const root = document.querySelector('main[data-harness-root]') as HTMLElement;
+        const h = document.getElementById('goal-20') as HTMLElement;
+        // every write of the class attribute, with the class as it was before it
+        const log: { t: number; before: string }[] = [];
+        new MutationObserver((records) => {
+          for (const rec of records) log.push({ t: performance.now(), before: rec.oldValue ?? '' });
+        }).observe(h, { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+        await w.__mark.enhance(root, { initialHash: 'goal-20' });
+        await new Promise((res) => setTimeout(res, 100));
+        const accepted = w.__mark.runEnhancementCommand(root, 'goto', { id: 'goal-20' });
+        await new Promise((res) => setTimeout(res, 2600));
+        return { log, accepted };
+      });
+      record('goto at 100 ms', r);
+      expect(r.accepted).toBe(true);
+      // one write that adds the class and one that takes it off: a goto that restarted the flash would write it off and on again
+      expect(r.log.map((x) => x.before.includes('flash'))).toEqual([false, true]);
+      const [on, off] = r.log;
+      if (on === undefined || off === undefined) throw new Error('the class was not written twice');
+      expect(off.t - on.t).toBeGreaterThanOrEqual(1500); // the bounds catch a doubled span; the sequence above catches a restart
+      expect(off.t - on.t).toBeLessThanOrEqual(2600); // FLASH_MS (1900) from the one addition, not from the goto
+    } finally {
+      await doc.close();
+    }
+  });
 });
