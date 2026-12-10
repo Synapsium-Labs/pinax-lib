@@ -952,6 +952,9 @@
    animation does, and a row's own box draws nothing, so the tint is one layer. A code block (a bare `pre`, or the `.codehilite`
    wrapper of a fenced one) keeps its own ground, because the code ink is held to that ground and to no other: its mark is the
    ring alone, with a changed block's bar kept. The strip of a changed block's bar that leads in to its box stays its own rose.
+   The bar is the one the block shows without the flash: a hosted root's (the attribute `data-docreader-hosted`) is four stripes,
+   not two, so a changed code block of a hosted root has a rule of its own after the others, with the same ring, those four
+   stripes and one attribute more to outweigh the rule before it (both are `!important`).
    An animation loses to an `!important` ground, so a static tint needs the weight to win over each of them (a changed block's,
    a changed or flagged row's, a table's cells', the opened row of the review layout's compact table): `!important`, and the
    root attribute repeated. Screen only: what a page prints is not a mark. */
@@ -961,6 +964,7 @@
   [data-docreader-root][data-docreader-root][data-docreader-root][data-docreader-root][data-docreader-root]:not(i) tr.flash > td { background-color: var(--accent-soft) !important; }
   [data-docreader-root][data-docreader-root][data-docreader-root]:not(i) :is(pre, .codehilite).flash:not(.chg) { box-shadow: 0 0 0 8px var(--accent-soft) !important; }
   [data-docreader-root][data-docreader-root][data-docreader-root]:not(i) :is(pre, .codehilite).chg.flash { box-shadow: 0 0 0 8px var(--accent-soft), calc(var(--chg-x) * -1) 0 0 var(--chg-bg), calc(var(--chg-x) * -1 - 3px) 0 0 var(--chg) !important; }
+  [data-docreader-root][data-docreader-root][data-docreader-root][data-docreader-hosted]:not(i) :is(pre, .codehilite).chg.flash { box-shadow: 0 0 0 8px var(--accent-soft), calc(var(--chg-x) * -1 + 3px) 0 0 var(--chg-bg), calc(var(--chg-x) * -1 + 1px) 0 0 var(--chg), calc(var(--chg-x) * -1 - 1px) 0 0 var(--chg-gap), calc(var(--chg-x) * -1 - 3px) 0 0 var(--chg) !important; }
 }
 /* ─── dialogs: quick jump and the keys sheet ─────────────────────────────── */
 [data-docreader-root][data-docreader-root][data-docreader-root] .jump,
