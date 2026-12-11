@@ -15,7 +15,7 @@ It is pure. It does no network, storage, auth, git or hosting. Each product that
 | The rich layout over a rendered document: lifecycle, host adapters, reader prefs, navigation, reading position, state, editorial and index views, menus, comparison UI and read marks | `@synapsium-labs/pinax-lib/enhance`: `enhance()`, `destroyEnhancement()`, `goToHash()`, `setEnhancementPrefs()`, `setEnhancementAppearance()`, `runEnhancementCommand()`, `EnhanceError` | L2 implementation; final acceptance pending |
 | The layout stylesheet and package fonts | `@synapsium-labs/pinax-lib/assets/*`: `assets/reader.css`, `assets/print.css` (print mode's, scoped under `.docreader-print`), `assets/fonts/` | L2 implementation; final acceptance pending |
 | Self-hosted Mermaid and diagram controls | `@synapsium-labs/pinax-lib/assets/mermaid/*` through `mermaid.load()` | Still completing; final behavioral verification pending |
-| The sealed reader frame's document builder, its policy and the bridge's protocol (pure) | `@synapsium-labs/pinax-lib/frame`: `frameDocument()`, `frameCsp()`, `checkFrameCsp()`, `mermaidGate()` | L3 |
+| The sealed reader frame's document builder, its policy and the bridge's protocol (pure) | `@synapsium-labs/pinax-lib/frame`: `frameDocument()`, `frameCsp()`, `checkFrameCsp()`, `mermaidGate()`, `mermaidPageModule()` | L3 |
 | A reference parent that mounts the frame for other viewers | `@synapsium-labs/pinax-lib/host`: `mountDocFrame()` | L3 |
 | The code highlighter `render()` uses, for a host that colours code itself | `@synapsium-labs/pinax-lib/highlight`: `createHighlighter()` | L3 |
 | The frame's hashed scripts and stylesheet, and the manifest of every asset | `@synapsium-labs/pinax-lib/assets/*`: `assets/frame/`, `assets/mermaid/mermaid.frame.js`, `assets/assets.json` | L3 |
@@ -388,6 +388,29 @@ try {
 **Bridge switches.** `frameDocument`'s `bridge` option says which ops the parent answers: `links`, `hash`, `copy`, `changes`, `versions`, `progress`, `places`, `printFigures` and `reader`, each a boolean, and an unknown key is `invalid-input`. A switch left out is `true`, except `progress`, `places`, `printFigures` and `reader`, which are `false`: the frame sends `progress`, `place`, `print-figure` and `reader` (and the `push` and `from` of `hash`, with `places`) only to a parent that asked for them, so a host that never heard of the ops is never sent one. A `false` leaves that reader callback absent, so the reader builds no control whose op nobody answers.
 
 `./frame` also exports the bridge's protocol (`BRIDGE_PROTOCOL`, `SEED_SCHEMA`, `BRIDGE_LIMITS`, `OP_KEYS`, `FRAME_ACCEPTS`, `ERROR_WHY`, `PREF_KEYS`, `DOC_FIELDS`, `FRAGMENT_ID_GRAMMAR`, `isFragmentId()`, `PLACE_KINDS`, `ANCHOR_LIMITS`, `isAnchorToken()` and `pngBytesOfBase64()`; see the bridge, below) and its types: `RenderInput`, `FrameOptions`, `FrameAssets`, `FrameFeatures`, `FramePrefs`, `FrameErrorCode`, `BridgeStoreKey`, `ErrorWhy`, `FrameToParent`, `ParentToFrame` and `CspRefusal`. Its declarations name no DOM type, so a worker or a server builds a srcdoc with no DOM library.
+
+### The Mermaid module for a page
+
+`mermaidPageModule(specifier)` returns the text of a small ES module for a page written for the open web: it imports Mermaid, names no layout and relies on drawing on load. With the package's own `assets/mermaid/mermaid.mjs` alone such a page draws nothing, because Mermaid 12.1.0's default configuration names `layout: 'elk'` and the build leaves ELK out, and the build is import-inert (its `startOnLoad` is off). The module goes in front of the build and restores the two defaults. The function is pure, and the package ships no file for it: a file could not carry your specifier. `specifier` is the module specifier you name for the build, a URL path, a relative path or an import map name such as `#lib/mermaid-build` (a host whose import map has opaque addresses cannot use a relative import, which is why you name it). It must be a string (a `TypeError` otherwise) of 1 to 2048 characters, each one of `A-Z a-z 0-9` and ``- . _ ~ : / ? # [ ] @ ! $ & ( ) * + , ; = %`` (a `RangeError` otherwise, naming the rule): the quote, the backslash, the double quote, the backtick, `<`, `>`, a space, a control character, a line terminator and every non-ASCII character are refused, so the specifier can end neither the string it is spliced into nor a script element that holds the module.
+
+```ts
+import { mermaidPageModule } from '@synapsium-labs/pinax-lib/frame';
+
+// Serve this text at /static/mermaid/page.mjs, and the checked build at /static/mermaid/build.mjs.
+const pageModule: string = mermaidPageModule('/static/mermaid/build.mjs');
+
+// The page then imports the module, as it would import Mermaid:
+//   import mermaid from '/static/mermaid/page.mjs';
+```
+
+What a page gets: the default export is Mermaid's API with two defaults restored.
+
+- **Drawing on load, as Mermaid documents it.** The window's load event draws every `.mermaid` element while the configuration's `startOnLoad` is true, its default. A module imported after the load event has fired draws nothing by itself, as with Mermaid.
+- **Layout `dagre`, globally and for state diagrams, wherever the page named none.** The default holds on every door that sets configuration: `initialize`, the deprecated `init` (when given a config) and `mermaidAPI.initialize`. A layout the page names globally reaches state diagrams too, as in Mermaid (a `state.layout` of its own wins over it), so naming `elk` gets the build's error for a state diagram as for a flowchart. A `state` the page gives that is not an object is kept as given.
+
+The page always wins. A layout it names is kept (naming `elk` gets the build's own error, word for word); `startOnLoad: false` draws nothing until the page calls `run`; every key the page passes is kept. The module adds no theme and no security level, rewords no error, and makes no call the page did not make beyond the one `initialize` at import that sets the two layout defaults. Every other property of the export is the build's own: reads and writes go through to the build's object, so `mermaid.parseError = fn` and `mermaid.startOnLoad = false` act on the build. The three properties the module wraps are the exception: a page that assigns `initialize`, `init` or `mermaidAPI` reads back its own value, and that value wins (the module's wrapper, and with it its layout default, is then out of the way for that name; the build's own is untouched).
+
+Three things stay outside the defaults. The module sets the build object's own `startOnLoad` to true (that is how Mermaid's load listener is told), so it is for a page: a page that runs the library's reader (`enhance` with `mermaid.load`) must not import it alongside the same build instance. `mermaidAPI.globalReset()` returns the current configuration to the build's defaults (ELK) until the next initialize. And a diagram's own `%%{init}%%` directive or front matter that names a layout is the page's choice, and wins.
 
 ### The appearance contract
 

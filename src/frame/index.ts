@@ -29,6 +29,7 @@ export type { FrameLayout } from './layouts.js';
 export { FRAGMENT_ID_GRAMMAR, isFragmentId } from './fragment.js';
 export type { ItemLink } from './items.js';
 export { MERMAID_GATE_DEFAULTS, MERMAID_LIMIT_CEILINGS, mermaidGate } from './gate.js';
+export { mermaidPageModule } from './mermaid-page.js';
 export { FRAME_MANIFEST } from './manifest.generated.js';
 export {
   BRIDGE_LIMITS,

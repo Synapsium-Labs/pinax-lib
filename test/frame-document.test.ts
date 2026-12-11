@@ -192,6 +192,7 @@ describe("./frame's entry: Reference §1's full export list", () => {
         'isFrameLayout',
         'maxSrcdocChars',
         'mermaidGate',
+        'mermaidPageModule',
         'mermaidThemeOf',
         'parseAppearance',
         'pngBytesOfBase64',
