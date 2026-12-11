@@ -252,7 +252,7 @@ afterAll(() => {
 describe('npm pack', () => {
   it('names the tarball as CI expects it', () => {
     expect(packed.filename).toBe(TARBALL);
-    expect(TARBALL).toBe('synapsium-labs-pinax-lib-1.2.0.tgz');
+    expect(TARBALL).toBe('synapsium-labs-pinax-lib-1.3.0.tgz');
   });
 
   it('holds the six entries with their types, the corpus files, the licence, the readme, the assets and their notices', () => {

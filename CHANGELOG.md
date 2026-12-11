@@ -12,13 +12,13 @@ How versions move:
 
 Each release is built once from a signed tag, attested, and published with provenance through npm trusted publishing; the README's Release verification section gives the commands that check a published version.
 
-## Unreleased
+## 1.3.0
 
-The place a reader arrives at (a minor when released, by the rules above: a new argument and wire field, and asset hashes moved). Bridge protocol 1 and seed schema 1 are unchanged; the `goto` command gains one optional key, and an older frame refuses a `goto` that carries it.
+A minor: a new argument and wire field, a new export, and asset hashes moved. The place a reader arrives at, and a Mermaid module for a page. Bridge protocol 1 and seed schema 1 are unchanged; the `goto` command gains one optional key, and an older frame refuses a `goto` that carries it.
 
 **A host that serves the frame re-pins its page policy to this release.** `frameCsp()` lists a new bootstrap hash and the default layout's new enhance hash, and `frameCsp(layout)` each layout's new enhance hash (the `csp` fields below); `MAX_SRCDOC_CHARS_DEFAULT` moved with the assets.
 
-The assets that moved since 1.2.0, each with the sha256 that `assets/assets.json` records; `assets/frame/guard.js`, the layout stylesheets, `assets/print.css`, the fonts and both Mermaid builds did not move:
+The assets that moved since 1.2.0, each with the sha256 that `assets/assets.json` records (`assets/assets.json` also records the new `version`); `assets/frame/guard.js`, the layout stylesheets, `assets/print.css`, the fonts and both Mermaid builds did not move:
 
 - `assets/frame/bootstrap.js`: `b86cda3d38f60d71aabc03d7df2bd04f630d91e60d989cb77ef8898069fd1add`, csp `'sha256-uGzaPTj2DXGqvAPX3yvQT2MNkeYNmJy3fviJgGn9Gt0='`
 - `assets/frame/enhance.js`: `c184a97fc55d0b5d416f161349a09a08538bf8a5ba184fde7385d6fd9e88c269`, csp `'sha256-wYSpf8VdC11BbxYTSaCaCFOL+KW6GE/ec4XW/Z6Iwmk='`
