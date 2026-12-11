@@ -11,11 +11,11 @@ import { mermaidPageModule } from '../src/frame/mermaid-page.js';
 function expected(specifier: string): string {
   return [
     `import m from '${specifier}';`,
-    "const fill = (o) => { const c = o ?? {}; const s = c.state; return { ...c, layout: c.layout ?? 'dagre', state: s === undefined || s === null || typeof s === 'object' ? { ...s, layout: s?.layout ?? c.layout ?? 'dagre' } : s }; };",
-    'm.initialize(fill({}));',
+    "const site = (o) => { if (o?.layout != null) return; const d = { layout: 'dagre' }; if (o?.swimlane?.layout == null) d.swimlane = { layout: 'swimlane' }; m.mermaidAPI.updateSiteConfig(d); };",
+    'site();',
     'm.startOnLoad = true;',
-    'const api = Object.freeze({ ...m.mermaidAPI, initialize: (o) => m.mermaidAPI.initialize(fill(o)) });',
-    'const own = { initialize: (o) => m.initialize(fill(o)), init: (o, ...r) => m.init(o ? fill(o) : o, ...r), mermaidAPI: api };',
+    'const api = Object.freeze({ ...m.mermaidAPI, initialize: (o) => { m.mermaidAPI.initialize(o); site(o); } });',
+    'const own = { initialize: (o) => { m.initialize(o); site(o); }, init: (o, ...r) => { if (o) { m.initialize(o); site(o); } return m.init(o ? undefined : o, ...r); }, mermaidAPI: api };',
     'export default new Proxy(m, { get: (t, k) => (Object.hasOwn(own, k) ? own[k] : Reflect.get(t, k)), set: (t, k, v) => (Object.hasOwn(own, k) ? ((own[k] = v), true) : Reflect.set(t, k, v)) });',
     '',
   ].join('\n');
@@ -38,11 +38,11 @@ describe('mermaidPageModule', () => {
   it('pins the text literally, not through the helper above', () => {
     expect(mermaidPageModule('/m.mjs')).toBe(
       "import m from '/m.mjs';\n" +
-        "const fill = (o) => { const c = o ?? {}; const s = c.state; return { ...c, layout: c.layout ?? 'dagre', state: s === undefined || s === null || typeof s === 'object' ? { ...s, layout: s?.layout ?? c.layout ?? 'dagre' } : s }; };\n" +
-        'm.initialize(fill({}));\n' +
+        "const site = (o) => { if (o?.layout != null) return; const d = { layout: 'dagre' }; if (o?.swimlane?.layout == null) d.swimlane = { layout: 'swimlane' }; m.mermaidAPI.updateSiteConfig(d); };\n" +
+        'site();\n' +
         'm.startOnLoad = true;\n' +
-        'const api = Object.freeze({ ...m.mermaidAPI, initialize: (o) => m.mermaidAPI.initialize(fill(o)) });\n' +
-        'const own = { initialize: (o) => m.initialize(fill(o)), init: (o, ...r) => m.init(o ? fill(o) : o, ...r), mermaidAPI: api };\n' +
+        'const api = Object.freeze({ ...m.mermaidAPI, initialize: (o) => { m.mermaidAPI.initialize(o); site(o); } });\n' +
+        'const own = { initialize: (o) => { m.initialize(o); site(o); }, init: (o, ...r) => { if (o) { m.initialize(o); site(o); } return m.init(o ? undefined : o, ...r); }, mermaidAPI: api };\n' +
         'export default new Proxy(m, { get: (t, k) => (Object.hasOwn(own, k) ? own[k] : Reflect.get(t, k)), set: (t, k, v) => (Object.hasOwn(own, k) ? ((own[k] = v), true) : Reflect.set(t, k, v)) });\n',
     );
   });
@@ -114,64 +114,197 @@ describe('mermaidPageModule', () => {
 
 /**
  * Run the module's text against a fake build, as a page would see it: the `import` line is dropped, the fake is the
- * module's `m` and the `export default` becomes the return value. The fake records each configuration it is given.
+ * module's `m` and the `export default` becomes the return value. The fake records each call it receives: the build's
+ * own `initialize` and `init`, and `mermaidAPI.initialize` and `mermaidAPI.updateSiteConfig`.
  */
 function load() {
   const calls: { door: string; arg: unknown }[] = [];
   const build: Record<string, unknown> = {
     initialize: (o: unknown) => calls.push({ door: 'initialize', arg: o }),
     init: (...a: unknown[]) => calls.push({ door: 'init', arg: a }),
-    mermaidAPI: Object.freeze({ initialize: (o: unknown) => calls.push({ door: 'api', arg: o }), getConfig: () => 'cfg' }),
+    mermaidAPI: Object.freeze({
+      initialize: (o: unknown) => calls.push({ door: 'api', arg: o }),
+      updateSiteConfig: (d: unknown) => calls.push({ door: 'site', arg: d }),
+      getConfig: () => 'cfg',
+    }),
     parseError: undefined,
+    toString: () => 'the build',
   };
   const text = mermaidPageModule('/m.mjs').replace(/^import m from '[^']*';\n/, '').replace('export default ', 'return ');
   const mermaid = new Function('m', text)(build) as Record<string, any>;
   return { mermaid, calls, build };
 }
 
+const BOTH = { layout: 'dagre', swimlane: { layout: 'swimlane' } };
+const DAGRE_ONLY = { layout: 'dagre' };
+
+/** The three doors that set configuration, each with the call the build's own door receives. */
+const DOORS: readonly { name: string; call: (m: Record<string, any>, cfg: unknown) => void; build: string }[] = [
+  { name: 'initialize', call: (m, cfg) => m['initialize'](cfg), build: 'initialize' },
+  { name: 'init', call: (m, cfg) => m['init'](cfg, 'node', 'cb'), build: 'initialize' },
+  { name: 'mermaidAPI.initialize', call: (m, cfg) => m['mermaidAPI'].initialize(cfg), build: 'api' },
+];
+
 describe('mermaidPageModule, run against a fake build', () => {
-  it("sets the two layout defaults once at import, and the build's own startOnLoad to true", () => {
+  it("adds the two defaults to the site configuration once at import, calls no initialize, and sets the build's own startOnLoad to true", () => {
     const { calls, build } = load();
-    expect(calls).toEqual([{ door: 'initialize', arg: { layout: 'dagre', state: { layout: 'dagre' } } }]);
+    expect(calls).toEqual([{ door: 'site', arg: BOTH }]);
     expect(build['startOnLoad']).toBe(true);
   });
 
-  it('fills the layout on initialize, init (with a config) and mermaidAPI.initialize, and keeps every page key', () => {
-    const { mermaid, calls } = load();
-    calls.length = 0;
-    mermaid['initialize']({ theme: 'dark', flowchart: { curve: 'step' } });
-    mermaid['init']({ securityLevel: 'loose' }, 'node', 'cb');
-    mermaid['mermaidAPI'].initialize({ startOnLoad: false });
-    const filled = { layout: 'dagre', state: { layout: 'dagre' } };
-    expect(calls).toEqual([
-      { door: 'initialize', arg: { theme: 'dark', flowchart: { curve: 'step' }, ...filled } },
-      { door: 'init', arg: [{ securityLevel: 'loose', ...filled }, 'node', 'cb'] },
-      { door: 'api', arg: { startOnLoad: false, ...filled } },
-    ]);
-  });
+  for (const door of DOORS) {
+    describe(`door ${door.name}`, () => {
+      /** Run the door with `cfg` and return the build's configuration call, the site calls and the page's cfg. */
+      function run(cfg: unknown) {
+        const { mermaid, calls } = load();
+        calls.length = 0;
+        door.call(mermaid, cfg);
+        return { init: calls.filter((c) => c.door === door.build), site: calls.filter((c) => c.door === 'site').map((c) => c.arg) };
+      }
 
-  it('passes init a falsy config through, so Mermaid does not initialise', () => {
+      it('hands the build the page\'s own object (the same reference), and adds both defaults to the site configuration', () => {
+        const cfg = { theme: 'dark', flowchart: { curve: 'step' } };
+        const r = run(cfg);
+        expect(r.init).toHaveLength(1);
+        expect(r.init[0]!.arg).toBe(cfg);
+        expect(cfg).toEqual({ theme: 'dark', flowchart: { curve: 'step' } });
+        expect(r.site).toEqual([BOTH]);
+      });
+
+      for (const layout of ['elk', 'dagre', '']) {
+        it(`a global layout the page names (${JSON.stringify(layout)}) is the page's: nothing is added`, () => {
+          const cfg = { layout };
+          const r = run(cfg);
+          expect(r.init[0]!.arg).toBe(cfg);
+          expect(r.site).toEqual([]);
+        });
+      }
+
+      it('a global layout of null names nothing (Mermaid drops a null): both defaults are added, and the page\'s object is handed on', () => {
+        const cfg = { layout: null };
+        const r = run(cfg);
+        expect(r.init[0]!.arg).toBe(cfg);
+        expect(r.site).toEqual([BOTH]);
+      });
+
+      for (const [name, swimlane] of [
+        ['null', null],
+        ['an empty array', []],
+        ['an object with layout null', { layout: null }],
+        ['an object with no layout', { other: 1 }],
+      ] as const) {
+        it(`a swimlane that is ${name} still gets the swimlane default`, () => {
+          const cfg = { swimlane };
+          const r = run(cfg);
+          expect(r.init[0]!.arg).toBe(cfg);
+          expect(r.site).toEqual([BOTH]);
+        });
+      }
+
+      it('a layout under swimlane the page names keeps that section: only the global default is added', () => {
+        const cfg = { swimlane: { layout: 'x' } };
+        const r = run(cfg);
+        expect(r.init[0]!.arg).toBe(cfg);
+        expect(r.site).toEqual([DAGRE_ONLY]);
+      });
+
+      it('a swimlane that is a string: the swimlane default is still sent (Mermaid\'s merge skips it onto a string)', () => {
+        const cfg = { swimlane: 'str' };
+        const r = run(cfg);
+        expect(r.init[0]!.arg).toBe(cfg);
+        expect(r.site).toEqual([BOTH]);
+      });
+
+      it('an array config reaches the build as the identical value, and the module reads no layout from its elements (a layout named inside it is overridden)', () => {
+        const cfg = [{ layout: 'elk' }];
+        const r = run(cfg);
+        expect(r.init).toHaveLength(1);
+        expect(r.init[0]!.arg).toBe(cfg);
+        expect(r.site).toEqual([BOTH]);
+      });
+
+      it('a string config reaches the build as the identical value, and the module reads no layout from it', () => {
+        const r = run('x');
+        expect(r.init).toHaveLength(1);
+        expect(r.init[0]!.arg).toBe('x');
+        expect(r.site).toEqual([BOTH]);
+      });
+    });
+  }
+
+  for (const door of DOORS.filter((d) => d.name !== 'init')) {
+    it(`door ${door.name}: no config at all (undefined) is handed on as undefined, and gets the defaults`, () => {
+      const { mermaid, calls } = load();
+      calls.length = 0;
+      door.call(mermaid, undefined);
+      expect(calls.filter((c) => c.door === door.build)).toEqual([{ door: door.build, arg: undefined }]);
+      expect(calls.filter((c) => c.door === 'site').map((c) => c.arg)).toEqual([BOTH]);
+    });
+  }
+
+  for (const [name, call] of [
+    ['initialize()', (m: Record<string, any>) => m['initialize']()],
+    ['mermaidAPI.initialize()', (m: Record<string, any>) => m['mermaidAPI'].initialize()],
+    ['initialize(null)', (m: Record<string, any>) => m['initialize'](null)],
+    ['mermaidAPI.initialize(null)', (m: Record<string, any>) => m['mermaidAPI'].initialize(null)],
+  ] as const) {
+    it(`${name} with no object does not throw, and adds both defaults`, () => {
+      const { mermaid, calls } = load();
+      calls.length = 0;
+      expect(() => call(mermaid)).not.toThrow();
+      expect(calls.filter((c) => c.door === 'site').map((c) => c.arg)).toEqual([BOTH]);
+    });
+  }
+
+  it('init() with no config calls neither initialize nor updateSiteConfig, and hands the falsy value on as passed', () => {
     const { mermaid, calls } = load();
     calls.length = 0;
     mermaid['init'](undefined, 'node');
-    expect(calls).toEqual([{ door: 'init', arg: [undefined, 'node'] }]);
+    mermaid['init'](null, 'node2');
+    mermaid['init']('', 'node3');
+    expect(calls).toEqual([
+      { door: 'init', arg: [undefined, 'node'] },
+      { door: 'init', arg: [null, 'node2'] },
+      { door: 'init', arg: ['', 'node3'] },
+    ]);
   });
 
-  it('sends a global layout to state diagrams as Mermaid does; a state layout of its own wins; a non-object state is kept', () => {
+  it('init(cfg, nodes, cb) is one initialize with cfg, one updateSiteConfig, then the build\'s init with no config', () => {
     const { mermaid, calls } = load();
     calls.length = 0;
-    mermaid['initialize']({ layout: 'elk' });
-    mermaid['initialize']({ layout: 'elk', state: { layout: 'dagre', other: 1 } });
-    mermaid['initialize']({ state: { other: 1 } });
-    mermaid['initialize']({ state: 'x' });
-    mermaid['initialize'](undefined);
-    expect(calls.map((c) => c.arg)).toEqual([
-      { layout: 'elk', state: { layout: 'elk' } },
-      { layout: 'elk', state: { layout: 'dagre', other: 1 } },
-      { layout: 'dagre', state: { other: 1, layout: 'dagre' } },
-      { layout: 'dagre', state: 'x' },
-      { layout: 'dagre', state: { layout: 'dagre' } },
+    const cfg = { securityLevel: 'loose' };
+    mermaid['init'](cfg, 'node', 'cb');
+    expect(calls).toEqual([
+      { door: 'initialize', arg: cfg },
+      { door: 'site', arg: BOTH },
+      { door: 'init', arg: [undefined, 'node', 'cb'] },
     ]);
+  });
+
+  it('a layout that is the empty string is kept as the page\'s own (the guard is `=== undefined`, not a falsy check)', () => {
+    const { mermaid, calls } = load();
+    calls.length = 0;
+    mermaid['initialize']({ layout: '' });
+    expect(calls.filter((c) => c.door === 'site')).toEqual([]);
+  });
+
+  it('the mermaidAPI the page reads is frozen', () => {
+    const { mermaid } = load();
+    expect(Object.isFrozen(mermaid['mermaidAPI'])).toBe(true);
+  });
+
+  it("the mermaidAPI the page reads keeps the build's other members", () => {
+    const { mermaid } = load();
+    expect(mermaid['mermaidAPI'].getConfig()).toBe('cfg');
+  });
+
+  it("answers only its own three names itself: every other property, an inherited one too, is the build's own", () => {
+    const { mermaid, build } = load();
+    expect(mermaid['toString']).toBe(build['toString']);
+    expect(mermaid['hasOwnProperty']).toBe(Object.prototype.hasOwnProperty);
+    expect(mermaid['initialize']).not.toBe(build['initialize']);
+    expect(mermaid['init']).not.toBe(build['init']);
+    expect(mermaid['mermaidAPI']).not.toBe(build['mermaidAPI']);
   });
 
   it('reads every other property from the build and writes it to the build', () => {
