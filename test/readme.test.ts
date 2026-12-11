@@ -26,6 +26,13 @@ describe('README', () => {
     expect(names.filter((n) => !README.includes(`\`${n}\``) && !README.includes(`\`${n}(`))).toEqual([]);
   });
 
+  it('its status line names the version of package.json', () => {
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+    const status = README.split('\n').filter((l) => l.startsWith('**Status:** '));
+    expect(status).toHaveLength(1);
+    expect(status[0]).toMatch(new RegExp(`^\\*\\*Status:\\*\\* ${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')},`));
+  });
+
   it('states the default limits with their values, the html bound among them', () => {
     expect(README).toContain(`\`DEFAULT_MAX_BYTES\`, ${String(render.DEFAULT_MAX_BYTES)}`);
     expect(README).toContain(`\`DEFAULT_MAX_IMAGES\`, ${String(render.DEFAULT_MAX_IMAGES)}`);
@@ -211,7 +218,7 @@ describe('README: the L3 sections exist and name their entries', () => {
       ...Object.keys((await import(HOST_ENTRY)) as object),
       ...Object.keys(await import('../src/highlight/index.js')),
     ].sort();
-    expect(names).toHaveLength(43);
+    expect(names).toHaveLength(44);
     expect(names.filter((n) => !README.includes(`\`${n}\``) && !README.includes(`\`${n}(`))).toEqual([]);
   });
 });

@@ -60,7 +60,7 @@ const STRICT_LINE = 'consumer-smoke: the packed declarations typecheck under str
 const FRAME_API = [
   'ANCHOR_LIMITS', 'APPEARANCE_CONTRACT', 'APPEARANCE_LABEL_DEFAULT', 'APPEARANCE_PAIRS', 'APPEARANCE_SLOTS', 'BRIDGE_LIMITS', 'BRIDGE_PROTOCOL', 'CSP_REFUSALS', 'DOC_FIELDS', 'ERROR_WHY', 'FRAGMENT_ID_GRAMMAR', 'FRAME_ACCEPTS', 'FRAME_LAYOUTS', 'FRAME_MANIFEST', 'FrameError',
   'MAX_SRCDOC_CHARS_DEFAULT', 'MERMAID_GATE_DEFAULTS', 'MERMAID_HOSTED_KINDS', 'MERMAID_LIMIT_CEILINGS', 'OP_KEYS', 'PLACE_KINDS', 'PREF_KEYS', 'SEED_HTML_MAX_CHARS', 'SEED_SCHEMA',
-  'checkFrameCsp', 'frameCsp', 'frameDocument', 'isAnchorToken', 'isFragmentId', 'isFrameLayout', 'maxSrcdocChars', 'mermaidGate', 'mermaidThemeOf', 'parseAppearance', 'pngBytesOfBase64',
+  'checkFrameCsp', 'frameCsp', 'frameDocument', 'isAnchorToken', 'isFragmentId', 'isFrameLayout', 'maxSrcdocChars', 'mermaidGate', 'mermaidPageModule', 'mermaidThemeOf', 'parseAppearance', 'pngBytesOfBase64',
 ];
 const HIGHLIGHT_API = ['HIGHLIGHT_ENGINE', 'LANGUAGES', 'MAX_DOCUMENT_CHARS', 'MAX_LINE_CHARS', 'MAX_WHOLE_BLOCK_CHARS', 'createHighlighter', 'resolveLanguage'];
 
@@ -252,7 +252,7 @@ afterAll(() => {
 describe('npm pack', () => {
   it('names the tarball as CI expects it', () => {
     expect(packed.filename).toBe(TARBALL);
-    expect(TARBALL).toBe('synapsium-labs-pinax-lib-1.2.0.tgz');
+    expect(TARBALL).toBe('synapsium-labs-pinax-lib-1.3.0.tgz');
   });
 
   it('holds the six entries with their types, the corpus files, the licence, the readme, the assets and their notices', () => {
