@@ -14,7 +14,10 @@
 // instead. `initialize` resets the site configuration to Mermaid's defaults, so the default is added again after every
 // call that sets configuration. `mermaidAPI` is a frozen object, so a Proxy cannot answer for its properties; the
 // module replaces it with a fresh frozen copy. `init` calls the build's `initialize` only when it is given a config,
-// and the module then hands the build's `init` no config, so the configuration is set once.
+// and the module then hands the build's `init` no config, so the configuration is set once. The build's `init` is
+// async: a config its `initialize` refuses becomes a rejected promise, never a throw. So when the build's `initialize`
+// throws, the module hands the page's arguments to the build's `init` unchanged, which logs its deprecation warning,
+// meets the config again and rejects with its own error.
 
 /** The longest specifier accepted, in characters. */
 const MAX_SPECIFIER_LENGTH = 2048;
@@ -50,10 +53,13 @@ const ALLOWED = /^[A-Za-z0-9\-._~:/?#[\]@!$&()*+,;=%]*$/;
  * `run`. The module adds no theme and no security level and rewords no error. Beyond the page's own call it makes one:
  * `mermaidAPI.updateSiteConfig` with the defaults, after each configuring call that names no global layout, and once
  * at import (no `initialize` at import). `init()` without a config initialises nothing, and the build's `init`
- * receives the falsy value as passed. Every other property of the export is the build's own: reads and writes go
- * through to the build's object, so `mermaid.parseError = fn` and `mermaid.startOnLoad = false` act on the build. The
- * three the module wraps are the exception: a page that assigns `initialize`, `init` or `mermaidAPI` reads back its
- * own value and that value wins (the module's wrapper is then out of the way for that name, and so is its default).
+ * receives the falsy value as passed. A config the build's `initialize` refuses (it throws) makes `init` return the
+ * build's own `init` of the page's arguments: the build logs its deprecation warning and rejects with its own error,
+ * word for word, and nothing is thrown synchronously, as without the module. Every other property of the export is
+ * the build's own: reads and writes go through to the build's object, so `mermaid.parseError = fn` and
+ * `mermaid.startOnLoad = false` act on the build. The three the module wraps are the exception: a page that assigns
+ * `initialize`, `init` or `mermaidAPI` reads back its own value and that value wins (the module's wrapper is then out
+ * of the way for that name, and so is its default).
  *
  * Two exceptions to "the page's layout is kept", both because of how Mermaid merges configuration. A configuration
  * that is an array reaches the build as passed, but the module reads no layout from an array's elements, so a layout
@@ -61,8 +67,12 @@ const ALLOWED = /^[A-Za-z0-9\-._~:/?#[\]@!$&()*+,;=%]*$/;
  * as naming nothing). And a page that gives `swimlane` as a string gets dagre for a swimlane-beta: the module sends the
  * swimlane default, but Mermaid's merge skips an object laid onto a string, so it cannot be cured from outside.
  *
- * What stays outside the defaults. A page's own `mermaidAPI.updateSiteConfig` call is the page's, and a diagram's own
- * `%%{init}%%` directive or front matter that names a layout is the page's choice and wins.
+ * What stays outside the defaults. A page's own `mermaidAPI.updateSiteConfig` call is the page's, with one exception
+ * the module causes: after a page's own `mermaidAPI.updateSiteConfig({ layout: X })` a swimlane-beta keeps the
+ * module's swimlane default (its own `swimlane` layout), not X, unless the page also names `swimlane.layout`, because
+ * Mermaid reads a diagram's own section before the global layout. A layout named through `initialize`, `init` (given a
+ * config) or `mermaidAPI.initialize` behaves as the build's. A diagram's own `%%{init}%%` directive or front matter
+ * that names a layout is the page's choice and wins.
  * `mermaidAPI.globalReset()` changes what `getConfig()` reads back (the build's own `elk`) until the next drawing,
  * which reads the site configuration again and is still laid out with `dagre`.
  *
@@ -94,7 +104,7 @@ export function mermaidPageModule(specifier: string): string {
     'site();',
     'm.startOnLoad = true;',
     'const api = Object.freeze({ ...m.mermaidAPI, initialize: (o) => { m.mermaidAPI.initialize(o); site(o); } });',
-    'const own = { initialize: (o) => { m.initialize(o); site(o); }, init: (o, ...r) => { if (o) { m.initialize(o); site(o); } return m.init(o ? undefined : o, ...r); }, mermaidAPI: api };',
+    'const own = { initialize: (o) => { m.initialize(o); site(o); }, init: (o, ...r) => { if (o) { try { m.initialize(o); } catch { return m.init(o, ...r); } site(o); } return m.init(o ? undefined : o, ...r); }, mermaidAPI: api };',
     'export default new Proxy(m, { get: (t, k) => (Object.hasOwn(own, k) ? own[k] : Reflect.get(t, k)), set: (t, k, v) => (Object.hasOwn(own, k) ? ((own[k] = v), true) : Reflect.set(t, k, v)) });',
     '',
   ].join('\n');

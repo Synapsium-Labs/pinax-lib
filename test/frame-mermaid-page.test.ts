@@ -15,7 +15,7 @@ function expected(specifier: string): string {
     'site();',
     'm.startOnLoad = true;',
     'const api = Object.freeze({ ...m.mermaidAPI, initialize: (o) => { m.mermaidAPI.initialize(o); site(o); } });',
-    'const own = { initialize: (o) => { m.initialize(o); site(o); }, init: (o, ...r) => { if (o) { m.initialize(o); site(o); } return m.init(o ? undefined : o, ...r); }, mermaidAPI: api };',
+    'const own = { initialize: (o) => { m.initialize(o); site(o); }, init: (o, ...r) => { if (o) { try { m.initialize(o); } catch { return m.init(o, ...r); } site(o); } return m.init(o ? undefined : o, ...r); }, mermaidAPI: api };',
     'export default new Proxy(m, { get: (t, k) => (Object.hasOwn(own, k) ? own[k] : Reflect.get(t, k)), set: (t, k, v) => (Object.hasOwn(own, k) ? ((own[k] = v), true) : Reflect.set(t, k, v)) });',
     '',
   ].join('\n');
@@ -42,7 +42,7 @@ describe('mermaidPageModule', () => {
         'site();\n' +
         'm.startOnLoad = true;\n' +
         'const api = Object.freeze({ ...m.mermaidAPI, initialize: (o) => { m.mermaidAPI.initialize(o); site(o); } });\n' +
-        'const own = { initialize: (o) => { m.initialize(o); site(o); }, init: (o, ...r) => { if (o) { m.initialize(o); site(o); } return m.init(o ? undefined : o, ...r); }, mermaidAPI: api };\n' +
+        'const own = { initialize: (o) => { m.initialize(o); site(o); }, init: (o, ...r) => { if (o) { try { m.initialize(o); } catch { return m.init(o, ...r); } site(o); } return m.init(o ? undefined : o, ...r); }, mermaidAPI: api };\n' +
         'export default new Proxy(m, { get: (t, k) => (Object.hasOwn(own, k) ? own[k] : Reflect.get(t, k)), set: (t, k, v) => (Object.hasOwn(own, k) ? ((own[k] = v), true) : Reflect.set(t, k, v)) });\n',
     );
   });
@@ -159,7 +159,11 @@ describe('mermaidPageModule, run against a fake build', () => {
         const { mermaid, calls } = load();
         calls.length = 0;
         door.call(mermaid, cfg);
-        return { init: calls.filter((c) => c.door === door.build), site: calls.filter((c) => c.door === 'site').map((c) => c.arg) };
+        return {
+          init: calls.filter((c) => c.door === door.build),
+          site: calls.filter((c) => c.door === 'site').map((c) => c.arg),
+          order: calls.map((c) => c.door),
+        };
       }
 
       it('hands the build the page\'s own object (the same reference), and adds both defaults to the site configuration', () => {
@@ -169,6 +173,8 @@ describe('mermaidPageModule, run against a fake build', () => {
         expect(r.init[0]!.arg).toBe(cfg);
         expect(cfg).toEqual({ theme: 'dark', flowchart: { curve: 'step' } });
         expect(r.site).toEqual([BOTH]);
+        // The default goes in after the build's own call, which resets the site configuration; before it, it would be lost.
+        expect(r.order).toEqual(door.name === 'init' ? ['initialize', 'site', 'init'] : [door.build, 'site']);
       });
 
       for (const layout of ['elk', 'dagre', '']) {
@@ -281,7 +287,37 @@ describe('mermaidPageModule, run against a fake build', () => {
     ]);
   });
 
-  it('a layout that is the empty string is kept as the page\'s own (the guard is `=== undefined`, not a falsy check)', () => {
+  it("init with a config the build's initialize refuses returns the build's own init of the page's arguments: a rejection with the build's error, nothing thrown synchronously", async () => {
+    const { mermaid, calls, build } = load();
+    calls.length = 0;
+    const refused = new Error('Unsupported color format: "notacolor"');
+    // As the build does: initialize throws on a config it refuses, and init is async (it logs its deprecation warning,
+    // then calls initialize inside), so a refused config becomes a rejected promise.
+    build['initialize'] = (o: unknown) => {
+      calls.push({ door: 'initialize', arg: o });
+      throw refused;
+    };
+    build['init'] = async (...a: unknown[]) => {
+      calls.push({ door: 'init', arg: a });
+      calls.push({ door: 'warn', arg: 'mermaid.init is deprecated. Please use run instead.' });
+      if (a[0]) (build['initialize'] as (o: unknown) => void)(a[0]);
+    };
+    const cfg = { theme: 'base', themeVariables: { primaryColor: 'notacolor' } };
+    let returned: unknown;
+    expect(() => {
+      returned = mermaid['init'](cfg, 'node', 'cb');
+    }).not.toThrow();
+    expect(returned).toBeInstanceOf(Promise);
+    await expect(returned).rejects.toBe(refused);
+    expect(calls).toEqual([
+      { door: 'initialize', arg: cfg },
+      { door: 'init', arg: [cfg, 'node', 'cb'] },
+      { door: 'warn', arg: 'mermaid.init is deprecated. Please use run instead.' },
+      { door: 'initialize', arg: cfg },
+    ]);
+  });
+
+  it('a layout that is the empty string is kept as the page\'s own (the guard is `!= null`, not a falsy check)', () => {
     const { mermaid, calls } = load();
     calls.length = 0;
     mermaid['initialize']({ layout: '' });

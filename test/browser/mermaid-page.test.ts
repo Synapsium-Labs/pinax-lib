@@ -119,6 +119,16 @@ const SCRIPTS = {
     'done({ error, drawn: drawn(), cfg: cfg() });',
     '',
   ].join('\n'),
+  initRefused: [
+    'mermaid.initialize({ startOnLoad: false });',
+    'let sync = null;',
+    'let p = null;',
+    "try { p = mermaid.init({ theme: 'base', themeVariables: { primaryColor: 'notacolor' } }, pres[0]); } catch (e) { sync = String(e?.message ?? e); }",
+    'let rejected = null;',
+    'if (p !== null) { try { await p; } catch (e) { rejected = String(e?.message ?? e); } }',
+    'done({ sync, isPromise: p instanceof Promise, rejected });',
+    '',
+  ].join('\n'),
   api: [
     'let error = null;',
     'try {',
@@ -163,6 +173,20 @@ const OWN_SCRIPTS = {
   ownInitialize: ['mermaid.initialize({ startOnLoad: false });', 'await mermaid.run();', OWN_TAIL].join('\n'),
   ownInit: ["await mermaid.init({ startOnLoad: false }, pres);", OWN_TAIL].join('\n'),
   ownApi: ['mermaid.mermaidAPI.initialize({ startOnLoad: false });', 'await mermaid.run();', OWN_TAIL].join('\n'),
+  siteCall: [
+    'mermaid.initialize({ startOnLoad: false });',
+    "mermaid.mermaidAPI.updateSiteConfig({ layout: 'elk' });",
+    'const [, swim] = pres;',
+    'const add = (text) => { const p = document.createElement(\'pre\'); p.className = \'mermaid\'; p.textContent = text; document.body.append(p); return p; };',
+    'const attempt = async (p) => { try { await mermaid.run({ nodes: [p] }); return null; } catch (e) { return String(e?.message ?? e); } };',
+    `const flowError = await attempt(add(${JSON.stringify(SOURCE_ONE)}));`,
+    'const swimError = await attempt(swim);',
+    "const swimRole = swim.querySelector('svg')?.getAttribute('aria-roledescription') ?? null;",
+    "mermaid.mermaidAPI.updateSiteConfig({ swimlane: { layout: 'elk' } });",
+    `const namedError = await attempt(add(${JSON.stringify(SWIM)}));`,
+    'done({ flowError, swimError, swimRole, namedError });',
+    '',
+  ].join('\n'),
 } as const;
 
 type ScriptName = keyof typeof SCRIPTS | keyof typeof OWN_SCRIPTS;
@@ -369,6 +393,12 @@ describeBrowsers((browser) => {
     expectQuiet(got);
   });
 
+  it("the deprecated init with a config the build refuses rejects with the build's own error, and throws nothing synchronously", async () => {
+    const got = await open(browser, 'initRefused');
+    expect(got.result).toEqual({ sync: null, isPromise: true, rejected: 'Unsupported color format: "notacolor"' });
+    expectQuiet(got);
+  });
+
   it('mermaidAPI.initialize with no layout keeps the default: run() draws, and the layout reads dagre', async () => {
     const got = await open(browser, 'api');
     expect(got.result).toMatchObject({ error: null, before: { cfg: DAGRE }, after: [true, true, true], cfg: DAGRE });
@@ -396,6 +426,12 @@ describeBrowsers((browser) => {
   it('a mindmap and a swimlane-beta keep their own layouts after the deprecated init with a config that names none', async () => {
     const got = await open(browser, 'ownInit');
     expectOwnLayouts(got.result);
+    expectQuiet(got);
+  });
+
+  it("after the page's own mermaidAPI.updateSiteConfig({ layout }), a swimlane-beta keeps the module's swimlane default until the page names swimlane.layout (the disclosed exception)", async () => {
+    const got = await open(browser, 'siteCall');
+    expect(got.result).toEqual({ flowError: ELK_LEFT_OUT, swimError: null, swimRole: 'swimlane', namedError: ELK_LEFT_OUT });
     expectQuiet(got);
   });
 
