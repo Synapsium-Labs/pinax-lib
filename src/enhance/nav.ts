@@ -305,9 +305,13 @@ function hashId(href: string): string {
   }
 }
 
-/** True for an element that takes focus without a tabindex of the library's (the skip link uses it too, bar.ts). */
+/**
+ * True for an element that takes focus without a tabindex of the library's (the skip link uses it too, bar.ts): a control, an
+ * element with a tabindex, and the first `summary` of a `details`, which a browser focuses as a control (a tabindex of -1 on it would
+ * take it out of the tab order).
+ */
 export function focusable(el: Element): boolean {
-  return el.matches('a[href], button, input, select, textarea, [tabindex]');
+  return el.matches('a[href], button, input, select, textarea, [tabindex], details > summary:first-of-type');
 }
 
 /** A computed length in px (`12px`, `-3.5px`), or null for anything else. */

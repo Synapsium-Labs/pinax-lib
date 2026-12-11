@@ -236,7 +236,7 @@ describe('the layout table: the build\'s names, the library\'s and the manifest\
 const DEFAULT_SHA256: Readonly<Record<'guard' | 'bootstrap' | 'enhance' | 'css' | 'mermaid', string>> = {
   guard: 'ff3c25da5703bc06d40ca0412b2e760c619a73a4153306f4d0f3b662bda65c4d',
   bootstrap: 'b86cda3d38f60d71aabc03d7df2bd04f630d91e60d989cb77ef8898069fd1add',
-  enhance: 'c184a97fc55d0b5d416f161349a09a08538bf8a5ba184fde7385d6fd9e88c269',
+  enhance: '19d302f59d7d6f702c46e06793cafe99720dce49deae6b1fabeb27c1f40db725',
   css: 'fa1c3ee079531db8e766f4c68cae8cc1d8936c075a89e2c951fc2833543b1be4',
   mermaid: '7585b2055ba386b9acff71b9c8a0c40b36dec79c2106a4aa56048c8fe59832c3',
 };
@@ -244,7 +244,7 @@ const DEFAULT_SHA256: Readonly<Record<'guard' | 'bootstrap' | 'enhance' | 'css' 
 /** frameCsp() at landing A, whole. */
 const DEFAULT_CSP =
   "default-src 'none'; script-src 'sha256-/zwl2lcDvAbUDKBBKy52DGGac6QVMwb00PO2Yr2mXE0=' 'sha256-uGzaPTj2DXGqvAPX3yvQT2MNkeYNmJy3fviJgGn9Gt0=' " +
-  "'sha256-wYSpf8VdC11BbxYTSaCaCFOL+KW6GE/ec4XW/Z6Iwmk=' 'sha256-dYWyBVujhrms/3G5yKDECzbex5whBqSqVgSMj+WYMsM='; " +
+  "'sha256-GdMC9Z19b3AsRuBnk8r+mXINzknermsfq+snwfQNtyU=' 'sha256-dYWyBVujhrms/3G5yKDECzbex5whBqSqVgSMj+WYMsM='; " +
   "style-src 'unsafe-inline' data:; font-src data:; img-src data:; base-uri 'none'; form-action 'none'";
 
 /**
@@ -257,8 +257,8 @@ const DEFAULT_CSP =
  * longer than landing A's, the same render and options.
  */
 const DEFAULT_SRCDOC = {
-  plain: { sha256: 'd5849bc03d1c8fa13df963d6dd811bbac862b5fb594049fa139d2603cd945b5d', length: 847582 },
-  rich: { sha256: '27a0949d3faf05e753a8892d408a5f0b5057229136003bd362e788adcaff56a7', length: 4594603 },
+  plain: { sha256: '43089b07e0de26ec466598bf9211b0e886857bbbf4d569f49b074f4046e47b58', length: 847615 },
+  rich: { sha256: '3bc4c991082cce58cb0c7f32673332610e1f1fbb10d27a57968062529c03f242', length: 4594636 },
 } as const;
 
 /** The two default srcdocs, with `layout` as given (undefined: the option left out). */
@@ -286,7 +286,7 @@ describe('the default frame is unmoved by the layouts (R1)', () => {
       expect(sha(built.files[name].text), `${name} text`).toBe(DEFAULT_SHA256[name]);
     }
     // The default enhance bundle's size, which the layouts are measured against (test 8's layout row).
-    expect(FRAME_MANIFEST.enhance.chars).toBe(235196);
+    expect(FRAME_MANIFEST.enhance.chars).toBe(235229);
     expect(FRAME_MANIFEST.enhance.layout).toBe('default');
   });
 
@@ -310,7 +310,7 @@ describe('the default frame is unmoved by the layouts (R1)', () => {
     expect(maxSrcdocChars()).toBe(MAX_SRCDOC_CHARS_DEFAULT);
     // Its value at landing A's formula, at this tip: the html cap, the five assets, the images, the seed fields at their caps and the skeleton (measured with
     // the tree at 1c2120d's formula: test/frame-document.test.ts derives it from those sources and measures the skeleton on a srcdoc).
-    expect(MAX_SRCDOC_CHARS_DEFAULT).toBe(116_245_835);
+    expect(MAX_SRCDOC_CHARS_DEFAULT).toBe(116_245_868);
     const five = FRAME_MANIFEST.guard.chars + FRAME_MANIFEST.bootstrap.chars + FRAME_MANIFEST.enhance.chars + FRAME_MANIFEST.css.chars + FRAME_MANIFEST.mermaid.chars;
     expect(MAX_SRCDOC_CHARS_DEFAULT - SEED_HTML_MAX_CHARS - five - IMAGE_BUDGET_CHARS - SEED_FIELDS_MAX_CHARS).toBeGreaterThan(CSP_MAX_CHARS);
   });

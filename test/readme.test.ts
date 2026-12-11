@@ -26,6 +26,13 @@ describe('README', () => {
     expect(names.filter((n) => !README.includes(`\`${n}\``) && !README.includes(`\`${n}(`))).toEqual([]);
   });
 
+  it('its status line names the version of package.json', () => {
+    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+    const status = README.split('\n').filter((l) => l.startsWith('**Status:** '));
+    expect(status).toHaveLength(1);
+    expect(status[0]).toMatch(new RegExp(`^\\*\\*Status:\\*\\* ${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')},`));
+  });
+
   it('states the default limits with their values, the html bound among them', () => {
     expect(README).toContain(`\`DEFAULT_MAX_BYTES\`, ${String(render.DEFAULT_MAX_BYTES)}`);
     expect(README).toContain(`\`DEFAULT_MAX_IMAGES\`, ${String(render.DEFAULT_MAX_IMAGES)}`);

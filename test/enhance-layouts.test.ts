@@ -19,6 +19,7 @@ import { findShapes } from '../scripts/public-shapes.mjs';
 import { destroyEnhancement, enhance, goToHash, runEnhancementCommand, setEnhancementPrefs, setEnhancementReading } from '../src/enhance/index.js';
 import type { Feature } from '../src/enhance/features.js';
 import { features as defaultFeatures } from '../src/enhance/features.js';
+import { CHROME_ATTR } from '../src/enhance/journal.js';
 import { FRAME_LAYOUTS } from '../src/frame/layouts.js';
 import { render } from '../src/render/index.js';
 
@@ -48,6 +49,21 @@ vi.mock('../src/enhance/features.js', async (importOriginal) => {
 });
 
 const mounted: HTMLElement[] = [];
+
+/**
+ * Every way besides `scrollTo` and `scrollIntoView` that a script moves the page: `window.scroll`, `window.scrollBy` and the `scrollTop` and
+ * `scrollLeft` setters of an element (the root's and the document element's included). `calls` names each one called; `restore` puts them back.
+ */
+function scrollSpies(): { readonly calls: string[]; restore(): void } {
+  const calls: string[] = [];
+  const spies = [
+    vi.spyOn(window, 'scroll').mockImplementation((() => void calls.push('window.scroll')) as never),
+    vi.spyOn(window, 'scrollBy').mockImplementation((() => void calls.push('window.scrollBy')) as never),
+    vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(() => void calls.push('scrollTop')),
+    vi.spyOn(Element.prototype, 'scrollLeft', 'set').mockImplementation(() => void calls.push('scrollLeft')),
+  ];
+  return { calls, restore: () => spies.forEach((s) => s.mockRestore()) };
+}
 
 function mount(md: string): HTMLElement {
   const parsed = new DOMParser().parseFromString(`<!doctype html><body>${render(md).html}`, 'text/html');
@@ -649,21 +665,43 @@ describe('the skip link spends the opening\'s memory in the layouts (wave 129)',
       pick.layout = layout;
       const proto = HTMLElement.prototype as unknown as { scrollIntoView?: () => void };
       const had = Object.getOwnPropertyDescriptor(proto, 'scrollIntoView');
-      proto.scrollIntoView = (): void => undefined;
+      const intoView: Element[] = [];
+      proto.scrollIntoView = function (this: Element): void {
+        intoView.push(this);
+      };
       const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation((() => undefined) as never);
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+      const moved = scrollSpies();
       try {
+        const onHash = vi.fn();
         const root = mount(SKIP_DOC);
-        await enhance(root, { initialHash: '1-first' });
+        await enhance(root, { initialHash: '1-first', onHash });
         const heading = Array.from(root.querySelectorAll('h2')).find((h) => h.id === '1-first') as HTMLElement;
         expect(heading.classList.contains('flash')).toBe(true); // the opening's mark
         heading.classList.remove('flash'); // the mark's end, as the page's own timer would take it
         const skip = root.querySelector('a.skip-link') as HTMLElement;
         expect(skip).not.toBeNull();
+        // Two listeners move the reader, in this order: the bar's (to the document's first node) and the layout's (on to the title).
+        // The navigation's one listener on the link does nothing beyond spending the memory.
+        const first = Array.from(root.children).find((c) => !c.hasAttribute(CHROME_ATTR)) as HTMLElement;
+        const title = root.querySelector('h1') as HTMLElement;
+        intoView.length = 0;
+        scrollTo.mockClear();
+        focus.mockClear();
         skip.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
-        expect(heading.classList.contains('flash')).toBe(false); // the skip link marks nothing
+        expect([root, ...Array.from(root.querySelectorAll('*'))].filter((e) => e.classList.contains('flash'))).toEqual([]); // the skip link marks nothing, the root included
+        expect(onHash).not.toHaveBeenCalled(); // and tells the host nothing
+        expect(focus.mock.contexts).toEqual([first, title]); // the two listeners' focus, none on the root or anywhere else
+        expect(document.activeElement).toBe(title);
+        expect(root.hasAttribute('tabindex')).toBe(false);
+        expect(intoView).toEqual([first, title]); // their scroll, and no other
+        expect(scrollTo).not.toHaveBeenCalled(); // the window is not scrolled by the library
+        expect(moved.calls).toEqual([]); // nor by scroll, scrollBy, or a scrollTop or scrollLeft written (neither listener calls any)
         goToHash(root, '1-first');
         expect(heading.classList.contains('flash')).toBe(true);
       } finally {
+        moved.restore();
+        focus.mockRestore();
         scrollTo.mockRestore();
         if (had === undefined) delete proto.scrollIntoView;
         else Object.defineProperty(proto, 'scrollIntoView', had);

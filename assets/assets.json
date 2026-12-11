@@ -49,42 +49,42 @@
     },
     {
       "path": "frame/enhance-classic.js",
-      "sha256": "d44167092f939dbc4d2a74d21c1d2a2d1830bfc6d6b537c4f6625f87ae3f3762",
-      "bytes": 151821,
+      "sha256": "70510d9f98c25ed2d0696bbd4f77b1457ffb3042739250f8740be02989ea0166",
+      "bytes": 151854,
       "kind": "script",
-      "csp": "'sha256-1EFnCS+TnbxNKnTSHB0qLRgwv8bWtTfE9mJfh64/N2I='",
+      "csp": "'sha256-cFENn5jCXtLQaWu9T3exRX/7MEJzklD4dAvgKYnqAWY='",
       "layout": "classic"
     },
     {
       "path": "frame/enhance-editorial.js",
-      "sha256": "0e1349aafd998b35a810c3e22a03ab1c77d9e0f8185f32a6e75a57734b661ec5",
-      "bytes": 172608,
+      "sha256": "087251501abb40c0f48678aa6c33483c4a33fbf1903191e8f0db32f583d84d9a",
+      "bytes": 172641,
       "kind": "script",
-      "csp": "'sha256-DhNJqv2ZizWoEMPiKgOrHHfZ4PgYXzKm51pXc0tmHsU='",
+      "csp": "'sha256-CHJRUBq7QMD0hniqbDNIPEoz+/GQMZHo8Nsy9YPYTZo='",
       "layout": "editorial"
     },
     {
       "path": "frame/enhance-guided.js",
-      "sha256": "dbe8c60d5463edde95d53dc019a6b6ca86a721822754d3f3b25311af18ef422f",
-      "bytes": 190805,
+      "sha256": "826dfd8d68c31fe45844662dbb0a57000020ed698fcc3feaf17ffc0cc44b3d7d",
+      "bytes": 190838,
       "kind": "script",
-      "csp": "'sha256-2+jGDVRj7d6V1T3AGaa2yoanIYInVNPzslMRrxjvQi8='",
+      "csp": "'sha256-gm39jWjDH+RYRGYtuwpXAAAg7WmPzD/q8X/8DMRLPX0='",
       "layout": "guided"
     },
     {
       "path": "frame/enhance-review.js",
-      "sha256": "29ca4802a7ae62bf0d3fcc4b8453787c1b07b715c4a3b94f305bca362f3b44f4",
-      "bytes": 201728,
+      "sha256": "a074c43386cda743b46465c21f0ab26d0966e0f00a73cf6baf7745f2bad78a43",
+      "bytes": 201761,
       "kind": "script",
-      "csp": "'sha256-KcpIAqeuYr8NP8xLhFN4fBsHtxXEo7lPMFvKNi87RPQ='",
+      "csp": "'sha256-oHTEM4bNp0O0ZGXCHwqybQlm4PAKc89rr3dF8rrXikM='",
       "layout": "review"
     },
     {
       "path": "frame/enhance.js",
-      "sha256": "c184a97fc55d0b5d416f161349a09a08538bf8a5ba184fde7385d6fd9e88c269",
-      "bytes": 235214,
+      "sha256": "19d302f59d7d6f702c46e06793cafe99720dce49deae6b1fabeb27c1f40db725",
+      "bytes": 235247,
       "kind": "script",
-      "csp": "'sha256-wYSpf8VdC11BbxYTSaCaCFOL+KW6GE/ec4XW/Z6Iwmk='",
+      "csp": "'sha256-GdMC9Z19b3AsRuBnk8r+mXINzknermsfq+snwfQNtyU='",
       "layout": "default"
     },
     {

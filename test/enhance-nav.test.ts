@@ -155,6 +155,24 @@ function click(target: Element, init: MouseEventInit = {}): boolean {
   return prevented;
 }
 
+/** Every element that holds the mark of a jump (the class `flash`), the root itself included. */
+const marked = (root: Element): Element[] => [root, ...Array.from(root.querySelectorAll('*'))].filter((e) => e.classList.contains('flash'));
+
+/**
+ * Every way besides `scrollTo` and `scrollIntoView` that a script moves the page: `window.scroll`, `window.scrollBy` and the `scrollTop` and
+ * `scrollLeft` setters of an element (the root's and the document element's included). `calls` names each one called; `restore` puts them back.
+ */
+function scrollSpies(): { readonly calls: string[]; restore(): void } {
+  const calls: string[] = [];
+  const spies = [
+    vi.spyOn(window, 'scroll').mockImplementation((() => void calls.push('window.scroll')) as never),
+    vi.spyOn(window, 'scrollBy').mockImplementation((() => void calls.push('window.scrollBy')) as never),
+    vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(() => void calls.push('scrollTop')),
+    vi.spyOn(Element.prototype, 'scrollLeft', 'set').mockImplementation(() => void calls.push('scrollLeft')),
+  ];
+  return { calls, restore: () => spies.forEach((s) => s.mockRestore()) };
+}
+
 const key = (target: EventTarget, k: string): KeyboardEvent => {
   const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true });
   target.dispatchEvent(e);
@@ -1944,12 +1962,57 @@ describe('the place of a comment anchor (wave 127, part 2)', () => {
     await enhance(root, { onHash });
     const a = anchorOf(root, 'last');
     const p = a.previousElementSibling as HTMLElement;
+    s.tops.set(p, 600);
     ctxOf(root).nav.goTo(a);
-    expect(s.scrolled).toHaveLength(1); // the paragraph has no id: the window is scrolled to it
+    expect(s.scrolled).toEqual([[600 - ID_GAP, 'smooth']]); // the paragraph has no id: the window is scrolled to it, smoothly, below the bar's gap (not to the anchor)
+    expect(s.intoView).toEqual([]);
     expect(p.classList.contains('flash')).toBe(true);
     expect(a.classList.contains('flash')).toBe(false);
     expect(document.activeElement).toBe(p);
     expect(onHash.mock.calls.map((c) => c[0])).toEqual(['last']);
+  });
+
+  // Wave 129, F9: the first summary of a details takes focus of its own, so a jump to it adds no tabindex (it would put the summary in the tab order and out of the browser's own).
+  it('a jump whose place is a summary: focused as it is, with no tabindex written on it (an anchor before it, and the summary itself)', async () => {
+    for (const via of ['anchor', 'summary']) {
+      stage();
+      const root = mount('# T\n\n<details open>\n<summary>S</summary>\n\nBody.\n\n</details>\n\n<!-- id:sa -->\n');
+      const summary = find(root, 'details > summary');
+      const a = anchorOf(root, 'sa');
+      summary.before(a); // the anchor is the details' first child: the block after it is the summary
+      await enhance(root);
+      expect(placeOf(ctxOf(root).nav).spot(a)).toBe(summary);
+      ctxOf(root).nav.goTo(via === 'anchor' ? a : summary);
+      expect(document.activeElement, via).toBe(summary);
+      expect(summary.hasAttribute('tabindex'), via).toBe(false);
+      await destroyEnhancement(root);
+    }
+  });
+
+  // F9 (review): only the first `summary` child of a details is focused by the browser; any other summary takes the library's tabindex like any block.
+  it('a jump to a summary that is not the first of its details, or not a child of one, gets tabindex -1 and the focus; the first one gets neither a tabindex', async () => {
+    stage();
+    const root = mount('# T\n\nText.\n');
+    const make = (tag: string, text: string, into: Element): HTMLElement => {
+      const e = document.createElement(tag);
+      e.textContent = text;
+      into.append(e);
+      return e;
+    };
+    const details = document.createElement('details');
+    details.setAttribute('open', '');
+    root.append(details);
+    const first = make('summary', 'first', details);
+    const second = make('summary', 'second', details); // a second summary child: no browser focuses it of itself
+    const wrap = make('div', '', details);
+    const nested = make('summary', 'nested', wrap); // a summary inside a div: not a summary of the details
+    await enhance(root);
+    const { nav } = ctxOf(root);
+    for (const [name, summary, tabindex] of [['first', first, null], ['second', second, '-1'], ['nested', nested, '-1']] as const) {
+      nav.goTo(summary);
+      expect(document.activeElement, name).toBe(summary);
+      expect(summary.getAttribute('tabindex'), name).toBe(tabindex);
+    }
   });
 
   it('goToHash with the anchor\'s id: the heading is revealed, brought up at once and flashed, not focused; no onHash', async () => {
@@ -2352,10 +2415,29 @@ describe('the opening\'s mark is spent by the first jump (wave 127, fix round 1)
 
   // Wave 129, part 2 (M1): the bar's "Skip to the text" link moves the reader without going through goTo, so the navigation hears it.
   it('the skip link spends it: after the opening, a click on "Skip to the text" makes the host\'s jump to the opening\'s place a new arrival, marked', async () => {
-    const { t, root, details } = await opening({ ended: true });
+    const onHash = vi.fn();
+    const { s, t, root, details } = await opening({ ended: true, onHash });
     expect(details.classList.contains('flash')).toBe(false);
-    click(find(root, 'a.skip-link'));
-    expect(details.classList.contains('flash')).toBe(false); // the skip link marks nothing
+    // The bar's own listener takes the reader to the document's first node: it is all the click does (the navigation's listener adds nothing).
+    const first = Array.from(root.children).find((c) => !c.hasAttribute(CHROME_ATTR)) as HTMLElement;
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    const moved = scrollSpies();
+    const [intoView, scrolled] = [s.intoView.length, s.scrolled.length];
+    try {
+      click(find(root, 'a.skip-link'));
+    } finally {
+      moved.restore();
+    }
+    expect(marked(root)).toEqual([]); // the skip link marks nothing: no element of the root, the root included
+    expect(t.delays().filter((ms) => ms === FLASH_MS)).toEqual([]); // and starts no mark's timer
+    expect(onHash).not.toHaveBeenCalled(); // it tells the host nothing
+    expect(focus.mock.contexts).toEqual([first]); // one focus, the bar's: none on the root or anywhere else
+    expect(document.activeElement).toBe(first);
+    expect(first.getAttribute('tabindex')).toBe('-1');
+    expect(root.hasAttribute('tabindex')).toBe(false);
+    expect(s.intoView.slice(intoView)).toEqual([[first, 'auto']]); // the bar's own scroll, and no other
+    expect(s.scrolled.slice(scrolled)).toEqual([]); // the window is not scrolled by the library
+    expect(moved.calls).toEqual([]); // nor by scroll, scrollBy, or a scrollTop or scrollLeft written (the bar's listener calls none of them)
     goToHash(root, 'details');
     expect(details.classList.contains('flash')).toBe(true);
     t.run(FLASH_MS);
@@ -2520,11 +2602,23 @@ describe('the place of a comment anchor with nothing after it (wave 129, part 2)
     expect(placeOf(ctxOf(root).nav).spot(anchorOf2(root, 'hd'))).toBe(div);
   });
 
-  it('a closed details, or a hidden block, before an anchor last in the root: the anchor itself', async () => {
+  it('a closed details before an anchor last in the root: the anchor itself', async () => {
     stage();
     const root = mount('# T\n\n<details>\n<summary>S</summary>\n\nBody.\n\n</details>\n\n<!-- id:rd -->\n');
     await enhance(root);
     const a = anchorOf2(root, 'rd');
+    expect(placeOf(ctxOf(root).nav).spot(a)).toBe(a);
+  });
+
+  it('a hidden block before an anchor last in the root: the anchor itself', async () => {
+    stage();
+    const root = mount('# T\n\nHidden text.\n\n<!-- id:rh -->\n');
+    const p = Array.from(root.querySelectorAll('p')).find((x) => x.textContent === 'Hidden text.') as HTMLElement;
+    p.setAttribute('hidden', '');
+    await enhance(root);
+    const a = anchorOf2(root, 'rh');
+    expect(a.previousElementSibling).toBe(p);
+    expect(a.parentElement).toBe(root);
     expect(placeOf(ctxOf(root).nav).spot(a)).toBe(a);
   });
 
