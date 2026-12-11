@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { findShapes } from '../scripts/public-shapes.mjs';
-import { destroyEnhancement, enhance, runEnhancementCommand, setEnhancementPrefs, setEnhancementReading } from '../src/enhance/index.js';
+import { destroyEnhancement, enhance, goToHash, runEnhancementCommand, setEnhancementPrefs, setEnhancementReading } from '../src/enhance/index.js';
 import type { Feature } from '../src/enhance/features.js';
 import { features as defaultFeatures } from '../src/enhance/features.js';
 import { FRAME_LAYOUTS } from '../src/frame/layouts.js';
@@ -638,6 +638,38 @@ describe('review: the header card and the context tool', () => {
       expect(root.querySelector('.rv-card, .rv-read, .rv-mark, .rv-wait, .rv-foot-read'), markdown).toBeNull();
     }
   });
+});
+
+// The skip link spends the opening's memory (wave 129, part 2): in the review and the guided layout the layout's own listener on the
+// same element takes the reader on to the title, and the navigation's one listener on it makes the memory true for the three.
+describe('the skip link spends the opening\'s memory in the layouts (wave 129)', () => {
+  const SKIP_DOC = '# A title\n\nSome words.\n\n## In short\n\nSummary.\n\n## 1. First\n\nText.\n\n## 2. Second\n\nText.\n';
+  for (const layout of ['review', 'guided']) {
+    it(`${layout}: after the opening, a click on the skip link makes the host's jump to the opening's place marked`, async () => {
+      pick.layout = layout;
+      const proto = HTMLElement.prototype as unknown as { scrollIntoView?: () => void };
+      const had = Object.getOwnPropertyDescriptor(proto, 'scrollIntoView');
+      proto.scrollIntoView = (): void => undefined;
+      const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation((() => undefined) as never);
+      try {
+        const root = mount(SKIP_DOC);
+        await enhance(root, { initialHash: '1-first' });
+        const heading = Array.from(root.querySelectorAll('h2')).find((h) => h.id === '1-first') as HTMLElement;
+        expect(heading.classList.contains('flash')).toBe(true); // the opening's mark
+        heading.classList.remove('flash'); // the mark's end, as the page's own timer would take it
+        const skip = root.querySelector('a.skip-link') as HTMLElement;
+        expect(skip).not.toBeNull();
+        skip.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+        expect(heading.classList.contains('flash')).toBe(false); // the skip link marks nothing
+        goToHash(root, '1-first');
+        expect(heading.classList.contains('flash')).toBe(true);
+      } finally {
+        scrollTo.mockRestore();
+        if (had === undefined) delete proto.scrollIntoView;
+        else Object.defineProperty(proto, 'scrollIntoView', had);
+      }
+    });
+  }
 });
 
 describe('review: the scrub scan', () => {

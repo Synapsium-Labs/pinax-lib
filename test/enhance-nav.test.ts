@@ -1937,16 +1937,18 @@ describe('the place of a comment anchor (wave 127, part 2)', () => {
     expect(s.scrolled).toHaveLength(1);
   });
 
-  it('a lone anchor with nothing after it: itself, as before', async () => {
+  it('a lone anchor last in the root: the block before it is its place (wave 129; it was the empty anchor itself); the host hears the anchor\'s id', async () => {
     const s = stage();
     const onHash = vi.fn();
     const root = mount('# T\n\nLast text.\n\n<!-- id:last -->\n');
     await enhance(root, { onHash });
     const a = anchorOf(root, 'last');
+    const p = a.previousElementSibling as HTMLElement;
     ctxOf(root).nav.goTo(a);
-    expect(s.intoView).toEqual([[a, 'smooth']]);
-    expect(a.classList.contains('flash')).toBe(true);
-    expect(document.activeElement).toBe(a);
+    expect(s.scrolled).toHaveLength(1); // the paragraph has no id: the window is scrolled to it
+    expect(p.classList.contains('flash')).toBe(true);
+    expect(a.classList.contains('flash')).toBe(false);
+    expect(document.activeElement).toBe(p);
     expect(onHash.mock.calls.map((c) => c[0])).toEqual(['last']);
   });
 
@@ -2347,6 +2349,60 @@ describe('the opening\'s mark is spent by the first jump (wave 127, fix round 1)
     expect(details.classList.contains('flash')).toBe(true); // the opening's mark is on
     expect(await classChanges(details, () => goToHash(root, 'details'))).toBeGreaterThanOrEqual(2);
   });
+
+  // Wave 129, part 2 (M1): the bar's "Skip to the text" link moves the reader without going through goTo, so the navigation hears it.
+  it('the skip link spends it: after the opening, a click on "Skip to the text" makes the host\'s jump to the opening\'s place a new arrival, marked', async () => {
+    const { t, root, details } = await opening({ ended: true });
+    expect(details.classList.contains('flash')).toBe(false);
+    click(find(root, 'a.skip-link'));
+    expect(details.classList.contains('flash')).toBe(false); // the skip link marks nothing
+    goToHash(root, 'details');
+    expect(details.classList.contains('flash')).toBe(true);
+    t.run(FLASH_MS);
+  });
+
+  // Wave 129, part 2 (M3a): what the library does by itself is not the reader's jump.
+  it('the library\'s own pin hold and relayout (keep) do not spend it: while the pin holds and after it released', async () => {
+    for (const ended of [false, true]) {
+      const { t, root, details } = await opening({ ended });
+      ctxOf(root).position.keep(() => undefined); // the pin holds: keep applies it again (hold)
+      t.run(PIN_MS); // the pin's timer: it releases
+      ctxOf(root).position.keep(() => undefined); // no pin: keep anchors and restores
+      expect(await classChanges(details, () => goToHash(root, 'details')), `ended ${String(ended)}`).toBe(0);
+      await destroyEnhancement(root);
+    }
+  });
+
+  // M3b: the jump the opening skips is a jump only; it leaves the opening's own mark to its own timer.
+  it('the skipped jump does not end the opening\'s mark early: the class stays on to FLASH_MS, with no write before it', async () => {
+    const { t, root, details } = await opening();
+    goToHash(root, 'details'); // the opening repeated: skipped
+    expect(await classChanges(details, () => t.run(FLASH_MS - 1))).toBe(0);
+    expect(details.classList.contains('flash')).toBe(true);
+    t.run(FLASH_MS);
+    expect(details.classList.contains('flash')).toBe(false);
+  });
+
+  // M3c: a goTo spends the memory whatever it goes to, an element with no id included.
+  it('a goTo to an element with no id spends it too: the host\'s jump to the opening\'s place after it is marked', async () => {
+    const { t, root, details } = await opening({ ended: true });
+    const plain = Array.from(root.querySelectorAll('p')).find((p) => p.id === '' && ctxOf(root).nav.idOf(p) === null) as HTMLElement;
+    expect(plain).toBeDefined();
+    ctxOf(root).nav.goTo(plain, { focus: false });
+    t.run(FLASH_MS);
+    expect(details.classList.contains('flash')).toBe(false);
+    goToHash(root, 'details');
+    expect(details.classList.contains('flash')).toBe(true);
+  });
+
+  // M3d: a click or a focus inside the document is no jump of the reader's: a click that is no link, a focus that is no jump.
+  it('a click or a focusin on the root does not spend it (the reader\'s jumps go through goTo, and a click or a focus is none)', async () => {
+    const { root, details } = await opening({ ended: true });
+    const inside = root.querySelector('p') as HTMLElement;
+    inside.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    el(root, 'h2', '3-plan').dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    expect(await classChanges(details, () => goToHash(root, 'details'))).toBe(0);
+  });
 });
 
 // The place rule for every heading level (nav.ts anchorSpot): a comment anchor under an h1 to an h6 belongs to that heading.
@@ -2371,6 +2427,132 @@ describe('the place of a comment anchor under a heading of any level (wave 127, 
     expect(s.intoView).toEqual([[h3, 'auto']]);
     expect(h3.classList.contains('flash')).toBe(true);
     expect(a3.classList.contains('flash')).toBe(false);
+  });
+});
+
+// The place of an anchor with nothing after it (wave 129, part 2; review round 1): the block before it, in the root and in a
+// container alike, unless that is a details without `open` or has `hidden`; else its container when that is not the instance's
+// root; else the anchor itself.
+describe('the place of a comment anchor with nothing after it (wave 129, part 2)', () => {
+  const anchorOf2 = (root: Element, id: string): HTMLElement => {
+    const found = Array.from(root.querySelectorAll('span.doc-anchor')).find((a) => a.id === id);
+    if (found === undefined) throw new Error(`no anchor ${id}`);
+    return found as HTMLElement;
+  };
+
+  it('last in a GitHub alert: the alert\'s last paragraph is the place; a goToHash flashes it', async () => {
+    stage();
+    const root = mount('# T\n\n> [!NOTE]\n> Some note.\n>\n> <!-- id:x -->\n\nAfter.\n');
+    await enhance(root);
+    const a = anchorOf2(root, 'x');
+    const alert = a.parentElement as HTMLElement;
+    expect(alert.classList.contains('gh-alert')).toBe(true);
+    expect(a.nextElementSibling).toBeNull();
+    const last = a.previousElementSibling as HTMLElement;
+    expect(last.localName).toBe('p');
+    expect(placeOf(ctxOf(root).nav).spot(a)).toBe(last);
+    goToHash(root, 'x');
+    expect(last.classList.contains('flash')).toBe(true);
+    expect(alert.classList.contains('flash')).toBe(false);
+    expect(a.classList.contains('flash')).toBe(false);
+  });
+
+  it('last in a details block: the block before it is the place, not the details (render() makes an anchor of a lone comment line there); a goToHash flashes it', async () => {
+    stage();
+    const root = mount('# T\n\n<details>\n<summary>S</summary>\n\nBody text.\n\n<!-- id:y -->\n\n</details>\n\nAfter.\n');
+    await enhance(root);
+    const a = anchorOf2(root, 'y');
+    const details = a.parentElement as HTMLElement;
+    expect(details.localName).toBe('details');
+    expect(a.nextElementSibling).toBeNull();
+    const last = a.previousElementSibling as HTMLElement;
+    expect(last.localName).toBe('p');
+    expect(placeOf(ctxOf(root).nav).spot(a)).toBe(last);
+    goToHash(root, 'y');
+    expect(last.classList.contains('flash')).toBe(true);
+    expect(details.classList.contains('flash')).toBe(false);
+  });
+
+  it('last in a details block the renderer closes at the end of the document: the block before it is the place', async () => {
+    stage();
+    const root = mount('# T\n\n<details>\n<summary>S</summary>\n\nBody text.\n\n<!-- id:u -->\n');
+    await enhance(root);
+    const a = anchorOf2(root, 'u');
+    expect((a.parentElement as HTMLElement).localName).toBe('details');
+    expect(placeOf(ctxOf(root).nav).spot(a)).toBe(a.previousElementSibling);
+    expect((a.previousElementSibling as HTMLElement).localName).toBe('p');
+  });
+
+  /** A container of the test's own (render() writes none that holds a closed details or a hidden block before an anchor): `inner` moved into a div, the anchor last. */
+  function containerOf(root: HTMLElement, id: string, inner: Element): { div: HTMLElement; a: HTMLElement } {
+    const a = anchorOf2(root, id);
+    const div = document.createElement('div');
+    root.insertBefore(div, inner);
+    div.append(inner, a);
+    return { div, a };
+  }
+
+  it('a closed details before the anchor is not the place (a jump would open it): the container is; an open one is', async () => {
+    stage();
+    const root = mount('# T\n\n<details>\n<summary>S</summary>\n\nBody.\n\n</details>\n\n<!-- id:cd -->\n');
+    const details = root.querySelector('details') as HTMLElement;
+    const { div } = containerOf(root, 'cd', details);
+    await enhance(root);
+    const a = anchorOf2(root, 'cd');
+    expect(details.hasAttribute('open')).toBe(false);
+    expect(placeOf(ctxOf(root).nav).spot(a)).toBe(div);
+    // the same document with its details open: the details is the place
+    const root2 = mount('# T\n\n<details>\n<summary>S</summary>\n\nBody.\n\n</details>\n\n<!-- id:cd -->\n');
+    const d2 = root2.querySelector('details') as HTMLElement;
+    d2.setAttribute('open', '');
+    containerOf(root2, 'cd', d2);
+    await enhance(root2);
+    expect(placeOf(ctxOf(root2).nav).spot(anchorOf2(root2, 'cd'))).toBe(d2);
+  });
+
+  it('a hidden block before the anchor is not the place (it cannot be seen or focused): the container is', async () => {
+    stage();
+    const root = mount('# T\n\nHidden text.\n\n<!-- id:hd -->\n');
+    const p = Array.from(root.querySelectorAll('p')).find((x) => x.textContent === 'Hidden text.') as HTMLElement;
+    p.setAttribute('hidden', '');
+    const { div } = containerOf(root, 'hd', p);
+    await enhance(root);
+    expect(placeOf(ctxOf(root).nav).spot(anchorOf2(root, 'hd'))).toBe(div);
+  });
+
+  it('a closed details, or a hidden block, before an anchor last in the root: the anchor itself', async () => {
+    stage();
+    const root = mount('# T\n\n<details>\n<summary>S</summary>\n\nBody.\n\n</details>\n\n<!-- id:rd -->\n');
+    await enhance(root);
+    const a = anchorOf2(root, 'rd');
+    expect(placeOf(ctxOf(root).nav).spot(a)).toBe(a);
+  });
+
+  it('last in the root, after a paragraph: that paragraph is the place; a goToHash flashes it', async () => {
+    stage();
+    const root = mount('# T\n\nA paragraph.\n\n<!-- id:z -->\n');
+    await enhance(root);
+    const a = anchorOf2(root, 'z');
+    const p = a.previousElementSibling as HTMLElement;
+    expect(p.localName).toBe('p');
+    expect(a.parentElement).toBe(root);
+    expect(placeOf(ctxOf(root).nav).spot(a)).toBe(p);
+    goToHash(root, 'z');
+    expect(p.classList.contains('flash')).toBe(true);
+    expect(a.classList.contains('flash')).toBe(false);
+  });
+
+  it('CONTROL: the other decisions stand: a block after the anchor in a container, an anchor alone in the root', async () => {
+    stage();
+    const root = mount('# T\n\n<details>\n<summary>S</summary>\n\n<!-- id:before -->\n\nBody text.\n\n</details>\n');
+    await enhance(root);
+    const { nav } = ctxOf(root);
+    const before = anchorOf2(root, 'before');
+    expect(placeOf(nav).spot(before)).toBe(before.nextElementSibling);
+    const lone = mount('<!-- id:lone -->\n');
+    await enhance(lone);
+    const a = anchorOf2(lone, 'lone');
+    expect(placeOf(ctxOf(lone).nav).spot(a)).toBe(a);
   });
 });
 

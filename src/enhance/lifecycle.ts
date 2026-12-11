@@ -397,6 +397,7 @@ function build(inst: Instance, opts: NormalizedOptions): void {
     live,
     operate: operateHere,
     bar: bar?.slots.bar ?? null,
+    skip: bar?.slots.skip ?? null,
   });
   const { nav } = navigation;
   const position = createPosition(navigation);

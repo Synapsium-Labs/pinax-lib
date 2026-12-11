@@ -16,7 +16,13 @@
 //                        anchors (a run of anchors under one heading all belong to it);
 //                      - else (a lone anchor) its parent when that is an `li` or a `blockquote`;
 //                      - else the block that follows it: the next element sibling, skipping comment anchors;
-//                      - else, with nothing after it, the anchor itself.
+//                      - else, with nothing after it, the block before it (the previous element sibling, skipping comment
+//                        anchors), in the root and in any container alike (an alert's last paragraph, the last block of a
+//                        `details`: the place is where the anchor is, never the top of its container), unless that block is a
+//                        `details` without `open` (a jump would open a box the author left closed) or has `hidden` (it cannot
+//                        be seen or focused);
+//                      - else its parent when that is not the instance's root (the container, which holds the anchor);
+//                      - else the anchor itself (an empty span: nothing visible is marked).
 //                      Any other element is its own place. No id is invented, written or removed: byId and idOf answer as
 //                      they always did, and what the host hears (`onHash`) is the id as written, the anchor's. A place that
 //                      has left the root since is not used (the element itself is). Everything below that moves, marks or
@@ -43,10 +49,12 @@
 //                      with no condition on time, while the jump itself (reveal, pin, reach) runs as ever. Every other
 //                      jump that flashes starts the flash again, a flash that is on included, as it always did. goTo (an in-frame
 //                      link, `j` and `k`, the reader's own jumps) also spends the memory: a reader who went elsewhere and
-//                      a host that then jumps back is a new arrival. The reader's scroll or input does not spend it: the
+//                      a host that then jumps back is a new arrival. So does a click on the bar's "Skip to the text" link (wave 129:
+//                      `args.skip`, one listener of the navigation's own, which does nothing else; the bar's listener scrolls and
+//                      focuses, and a layout's takes the reader on to the title). The reader's scroll or input does not spend it: the
 //                      library's own landing pin, relayout and keep scroll the page too, so such a rule could be spent by
 //                      the opening itself; without an in-frame jump the host's history has not moved, so a host jump to the
-//                      opening's place is the opening repeated; and every reader jump goes through goTo. It holds the bar
+//                      opening's place is the opening repeated; and every reader jump goes through goTo or the skip link's listener. It holds the bar
 //                      (position.holdBar) in both arms, the `from` restore and the `id` jump, unless `how.holdBar` is false
 //                      (wave 127): then it does not, and nothing else of the jump differs (reveal, pin, reach, flash and the
 //                      silence towards onHash are as above). The default, and any `how` but one whose `holdBar` is false, holds.
@@ -283,6 +291,8 @@ export interface NavArgs {
   readonly operate: <T>(fn: () => T) => T | undefined;
   /** The bar (`slots.bar`), or null without chrome.bar. */
   readonly bar: HTMLElement | null;
+  /** The bar's "Skip to the text" link (`slots.skip`), or null without one: a click on it is a reader's jump, which spends the opening's memory (wave 129). */
+  readonly skip: Element | null;
 }
 
 /** `href` after its `#`, decoded; as written when it does not decode. */
@@ -318,18 +328,26 @@ function beyondAnchors(el: Element, step: 'previousElementSibling' | 'nextElemen
   return n;
 }
 
-/** The place of the comment anchor `a` (see the header): its heading, else its list item or quote, else the block after it, else itself. */
-function anchorSpot(a: Element): Element {
+/**
+ * The place of the comment anchor `a` (see the header): its heading, else its list item or quote, else the block after it; with nothing
+ * after it, the block before it (in the root and in a container alike; not a `details` without `open`, nor an element with `hidden`),
+ * else its container when that is not the instance's `root`, else itself.
+ */
+function anchorSpot(a: Element, root: Element): Element {
   const before = beyondAnchors(a, 'previousElementSibling');
   if (before !== null && /^h[1-6]$/.test(before.localName)) return before;
   const parent = a.parentElement;
   if (parent !== null && (parent.localName === 'li' || parent.localName === 'blockquote')) return parent;
-  return beyondAnchors(a, 'nextElementSibling') ?? a;
+  const after = beyondAnchors(a, 'nextElementSibling');
+  if (after !== null) return after;
+  if (before !== null && !(before.localName === 'details' && !before.hasAttribute('open')) && !before.hasAttribute('hidden')) return before;
+  if (parent !== null && parent !== root) return parent;
+  return a;
 }
 
 /** Navigation and the position seam of one instance: reads the document's ids and lines now, and listens for clicks on the root. */
 export function createNavigation(args: NavArgs): Navigation {
-  const { root, journal, host, env, index, reveal, live, operate, bar } = args;
+  const { root, journal, host, env, index, reveal, live, operate, bar, skip } = args;
   const doc = root.ownerDocument;
   /** The document's ids and its blocks' lines, read once, before any chrome exists: the first element with each. */
   const ids = new Map<string, Element>();
@@ -340,7 +358,7 @@ export function createNavigation(args: NavArgs): Navigation {
     if (!ids.has(el.id)) ids.set(el.id, el);
     const line = el.getAttribute('data-line');
     if (line !== null) lines.set(line, el); // a block inside one of the same lines (a quote's paragraph) wins
-    if (isAnchor(el)) spots.set(el, anchorSpot(el));
+    if (isAnchor(el)) spots.set(el, anchorSpot(el, root));
   }
 
   /** The place of `el`: see the header. A place that left the root since is not one. */
@@ -561,6 +579,13 @@ export function createNavigation(args: NavArgs): Navigation {
   journal.defer(() => {
     opened = null; // releases the element; after a destroy goToHash does nothing anyway
   });
+  // The "Skip to the text" link moves the reader without going through goTo (the bar's own listener scrolls and focuses; a layout's
+  // adds the title): this one listener is the navigation's, so the link spends the memory in every layout, and does nothing else.
+  if (skip !== null) {
+    journal.listen(skip, 'click', () => {
+      opened = null;
+    });
+  }
   /** Flash `el`: the class `flash`, taken off after FLASH_MS. A flash that is on starts again. */
   const flash = (el: Element): void => {
     flashes.get(el)?.();
